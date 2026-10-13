@@ -1,0 +1,16 @@
+[Unit]
+Description=OpenRoom Zoom Meeting Appliance
+Documentation=file:///usr/share/doc/openroom/README.md
+After=graphical-session.target network-online.target
+Wants=network-online.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/openroom --kiosk
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65535
+
+[Install]
+WantedBy=default.target

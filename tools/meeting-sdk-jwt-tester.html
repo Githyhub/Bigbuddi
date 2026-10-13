@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>OpenRoom Meeting SDK JWT Tester</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --page: #07111f;
+      --panel: #0e1b2e;
+      --panel-2: #12243d;
+      --border: #263d5d;
+      --text: #f6f8fc;
+      --muted: #a9b7cb;
+      --blue: #2d8cff;
+      --blue-hover: #58a4ff;
+      --green: #57d39b;
+      --red: #ff7b86;
+      --warning: #ffc766;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 15% 0%, rgba(45, 140, 255, .18), transparent 35rem),
+        var(--page);
+      color: var(--text);
+    }
+
+    main {
+      width: min(920px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 48px 0 64px;
+    }
+
+    .eyebrow {
+      color: var(--blue-hover);
+      font-size: .78rem;
+      font-weight: 800;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 8px 0 10px;
+      font-size: clamp(2rem, 6vw, 3.4rem);
+      line-height: 1.02;
+      letter-spacing: -.045em;
+    }
+
+    .intro {
+      max-width: 700px;
+      margin: 0 0 26px;
+      color: var(--muted);
+      font-size: 1.02rem;
+      line-height: 1.65;
+    }
+
+    .notice {
+      display: flex;
+      gap: 12px;
+      margin: 0 0 20px;
+      padding: 14px 16px;
+      border: 1px solid rgba(255, 199, 102, .45);
+      border-radius: 14px;
+      background: rgba(255, 199, 102, .08);
+      color: #ffe2ad;
+      line-height: 1.5;
+    }
+
+    .card {
+      padding: clamp(20px, 4vw, 32px);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      background: linear-gradient(145deg, rgba(18, 36, 61, .97), rgba(10, 24, 42, .97));
+      box-shadow: 0 24px 70px rgba(0, 0, 0, .3);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .field { min-width: 0; }
+    .field.full { grid-column: 1 / -1; }
+
+    label {
+      display: block;
+      margin: 0 0 7px;
+      color: #dce6f4;
+      font-size: .86rem;
+      font-weight: 750;
+    }
+
+    .hint {
+      display: block;
+      margin-top: 6px;
+      color: var(--muted);
+      font-size: .76rem;
+      line-height: 1.45;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      outline: none;
+      background: rgba(4, 13, 25, .76);
+      color: var(--text);
+      font: inherit;
+      transition: border-color .15s, box-shadow .15s;
+    }
+
+    input, select { height: 48px; padding: 0 13px; }
+    textarea { min-height: 132px; padding: 13px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .78rem; line-height: 1.5; }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 3px rgba(45, 140, 255, .18);
+    }
+
+    .secret-wrap { position: relative; }
+    .secret-wrap input { padding-right: 72px; }
+    .reveal {
+      position: absolute;
+      top: 7px;
+      right: 7px;
+      height: 34px;
+      padding: 0 10px;
+      border: 0;
+      border-radius: 8px;
+      background: var(--panel-2);
+      color: var(--muted);
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 24px;
+    }
+
+    button.action {
+      min-height: 46px;
+      padding: 0 18px;
+      border: 1px solid transparent;
+      border-radius: 11px;
+      font: inherit;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .primary { background: var(--blue); color: white; }
+    .primary:hover { background: var(--blue-hover); }
+    .secondary { background: transparent; border-color: var(--border) !important; color: #dce6f4; }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+
+    .result {
+      display: none;
+      margin-top: 26px;
+      padding-top: 24px;
+      border-top: 1px solid var(--border);
+    }
+
+    .result.visible { display: block; }
+    .result-header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+    .result h2 { margin: 0; font-size: 1rem; }
+    .expiry { color: var(--muted); font-size: .8rem; }
+
+    .status {
+      min-height: 24px;
+      margin-top: 14px;
+      font-size: .88rem;
+      font-weight: 700;
+    }
+
+    .status.ok { color: var(--green); }
+    .status.error { color: var(--red); }
+
+    details { margin-top: 18px; color: var(--muted); }
+    summary { cursor: pointer; color: #dce6f4; font-weight: 700; }
+    pre { overflow: auto; padding: 14px; border-radius: 11px; background: rgba(4, 13, 25, .76); color: #c9d8eb; font-size: .78rem; }
+
+    footer { margin-top: 20px; color: var(--muted); font-size: .78rem; line-height: 1.55; }
+
+    @media (max-width: 680px) {
+      main { width: min(100% - 20px, 920px); padding-top: 28px; }
+      .grid { grid-template-columns: 1fr; }
+      .field.full { grid-column: auto; }
+      .actions button { flex: 1 1 100%; }
+      .result-header { align-items: flex-start; flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="eyebrow">OpenRoom developer utility</div>
+    <h1>Meeting SDK JWT Tester</h1>
+    <p class="intro">Generate a short-lived Zoom Meeting SDK token entirely inside this browser. Nothing is uploaded, persisted, or written to browser storage.</p>
+
+    <div class="notice" role="note">
+      <strong>Test use only.</strong>
+      <span>Use Zoom Client ID and Client Secret credentials. Never put a Client Secret inside the OpenRoom application or a distributed HTML file.</span>
+    </div>
+
+    <section class="card" aria-label="JWT generator">
+      <form id="generator" autocomplete="off">
+        <div class="grid">
+          <div class="field">
+            <label for="clientId">Zoom Client ID</label>
+            <input id="clientId" name="clientId" type="text" required spellcheck="false" autocomplete="off" placeholder="Meeting SDK Client ID">
+            <span class="hint">Use the Client ID from your Zoom app's Meeting SDK credentials.</span>
+          </div>
+
+          <div class="field">
+            <label for="clientSecret">Zoom Client Secret</label>
+            <div class="secret-wrap">
+              <input id="clientSecret" name="clientSecret" type="password" required spellcheck="false" autocomplete="new-password" placeholder="Not saved or transmitted">
+              <button class="reveal" id="revealSecret" type="button" aria-label="Show Client Secret">Show</button>
+            </div>
+            <span class="hint">Cleared automatically as soon as a token is generated.</span>
+          </div>
+
+          <div class="field">
+            <label for="meetingNumber">Meeting number</label>
+            <input id="meetingNumber" name="meetingNumber" type="text" inputmode="numeric" required pattern="[0-9 -]{9,15}" spellcheck="false" placeholder="123 456 7890">
+            <span class="hint">Spaces and hyphens are removed before signing.</span>
+          </div>
+
+          <div class="field">
+            <label for="role">Meeting role</label>
+            <select id="role" name="role">
+              <option value="0" selected>Participant (0)</option>
+              <option value="1">Host / co-host test (1)</option>
+            </select>
+            <span class="hint">OpenRoom currently joins as a non-logged-in participant.</span>
+          </div>
+
+          <div class="field full">
+            <label for="lifetime">Token lifetime</label>
+            <select id="lifetime" name="lifetime">
+              <option value="30">30 minutes</option>
+              <option value="60" selected>1 hour</option>
+              <option value="120">2 hours</option>
+              <option value="1440">24 hours</option>
+              <option value="2880">48 hours</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button class="action primary" id="generate" type="submit">Generate test JWT</button>
+          <button class="action secondary" id="clear" type="button">Clear everything</button>
+        </div>
+      </form>
+
+      <div class="status" id="status" role="status" aria-live="polite"></div>
+
+      <section class="result" id="result" aria-label="Generated JWT">
+        <div class="result-header">
+          <h2>Generated Meeting SDK JWT</h2>
+          <span class="expiry" id="expiry"></span>
+        </div>
+        <textarea id="token" readonly spellcheck="false" aria-label="Generated Meeting SDK JWT"></textarea>
+        <div class="actions">
+          <button class="action primary" id="copy" type="button">Copy JWT for OpenRoom</button>
+        </div>
+        <details>
+          <summary>Inspect signed payload</summary>
+          <pre id="payload"></pre>
+        </details>
+      </section>
+    </section>
+
+    <footer>
+      This file has no analytics, external scripts, network requests, cookies, or local storage. Close the page and clear the clipboard after testing. A Meeting SDK JWT authorizes the SDK; it is not a Zoom account login or OAuth access token.
+    </footer>
+  </main>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const form = document.querySelector("#generator");
+      const clientId = document.querySelector("#clientId");
+      const clientSecret = document.querySelector("#clientSecret");
+      const meetingNumber = document.querySelector("#meetingNumber");
+      const role = document.querySelector("#role");
+      const lifetime = document.querySelector("#lifetime");
+      const revealSecret = document.querySelector("#revealSecret");
+      const clearButton = document.querySelector("#clear");
+      const copyButton = document.querySelector("#copy");
+      const result = document.querySelector("#result");
+      const tokenOutput = document.querySelector("#token");
+      const payloadOutput = document.querySelector("#payload");
+      const expiryOutput = document.querySelector("#expiry");
+      const status = document.querySelector("#status");
+
+      const utf8 = new TextEncoder();
+
+      function base64Url(bytes) {
+        let binary = "";
+        const chunkSize = 0x8000;
+        for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+          binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+        }
+        return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+      }
+
+      function encodedJson(value) {
+        return base64Url(utf8.encode(JSON.stringify(value)));
+      }
+
+      async function signHmacSha256(message, secret) {
+        if (!globalThis.crypto || !globalThis.crypto.subtle) {
+          throw new Error("This browser does not provide Web Crypto. Open this file in a current Chromium or Firefox browser.");
+        }
+        const key = await crypto.subtle.importKey(
+          "raw",
+          utf8.encode(secret),
+          { name: "HMAC", hash: "SHA-256" },
+          false,
+          ["sign"]
+        );
+        return new Uint8Array(await crypto.subtle.sign("HMAC", key, utf8.encode(message)));
+      }
+
+      function setStatus(message, kind = "") {
+        status.textContent = message;
+        status.className = `status ${kind}`.trim();
+      }
+
+      function clearGeneratedToken() {
+        tokenOutput.value = "";
+        payloadOutput.textContent = "";
+        expiryOutput.textContent = "";
+        result.classList.remove("visible");
+      }
+
+      revealSecret.addEventListener("click", () => {
+        const showing = clientSecret.type === "text";
+        clientSecret.type = showing ? "password" : "text";
+        revealSecret.textContent = showing ? "Show" : "Hide";
+        revealSecret.setAttribute("aria-label", showing ? "Show Client Secret" : "Hide Client Secret");
+      });
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        clearGeneratedToken();
+
+        const appKey = clientId.value.trim();
+        const secret = clientSecret.value;
+        const mn = meetingNumber.value.replace(/[\s-]/g, "");
+        const lifetimeMinutes = Number(lifetime.value);
+
+        if (!appKey || !secret) {
+          setStatus("Enter both the Zoom Client ID and Client Secret.", "error");
+          return;
+        }
+        if (!/^\d{9,11}$/.test(mn)) {
+          setStatus("Enter a valid 9–11 digit Zoom meeting number.", "error");
+          return;
+        }
+        if (!Number.isFinite(lifetimeMinutes) || lifetimeMinutes < 30 || lifetimeMinutes > 2880) {
+          setStatus("Token lifetime must be between 30 minutes and 48 hours.", "error");
+          return;
+        }
+
+        try {
+          setStatus("Generating locally…");
+          const issuedAt = Math.floor(Date.now() / 1000) - 30;
+          const expiresAt = issuedAt + lifetimeMinutes * 60;
+          const header = { alg: "HS256", typ: "JWT" };
+          const payload = {
+            appKey,
+            mn,
+            role: Number(role.value),
+            iat: issuedAt,
+            exp: expiresAt,
+            tokenExp: expiresAt
+          };
+          const unsignedToken = `${encodedJson(header)}.${encodedJson(payload)}`;
+          const signature = await signHmacSha256(unsignedToken, secret);
+          const jwt = `${unsignedToken}.${base64Url(signature)}`;
+
+          clientSecret.value = "";
+          clientSecret.type = "password";
+          revealSecret.textContent = "Show";
+          tokenOutput.value = jwt;
+          payloadOutput.textContent = JSON.stringify(payload, null, 2);
+          expiryOutput.textContent = `Expires ${new Date(expiresAt * 1000).toLocaleString()}`;
+          result.classList.add("visible");
+          setStatus("JWT generated. The Client Secret was cleared from the form.", "ok");
+        } catch (error) {
+          clientSecret.value = "";
+          setStatus(error instanceof Error ? error.message : "JWT generation failed.", "error");
+        }
+      });
+
+      copyButton.addEventListener("click", async () => {
+        if (!tokenOutput.value) return;
+        try {
+          if (navigator.clipboard && globalThis.isSecureContext) {
+            await navigator.clipboard.writeText(tokenOutput.value);
+          } else {
+            tokenOutput.focus();
+            tokenOutput.select();
+            if (!document.execCommand("copy")) throw new Error("copy command failed");
+          }
+          setStatus("JWT copied. Paste it into OpenRoom and select Authenticate Meeting SDK.", "ok");
+        } catch {
+          tokenOutput.focus();
+          tokenOutput.select();
+          setStatus("Automatic copy was blocked. The JWT is selected; press Ctrl+C.", "error");
+        }
+      });
+
+      clearButton.addEventListener("click", () => {
+        form.reset();
+        clientSecret.type = "password";
+        revealSecret.textContent = "Show";
+        clearGeneratedToken();
+        setStatus("All fields and the generated JWT were cleared.", "ok");
+        clientId.focus();
+      });
+
+      window.addEventListener("pagehide", () => {
+        clientSecret.value = "";
+        tokenOutput.value = "";
+      });
+    })();
+  </script>
+</body>
+</html>

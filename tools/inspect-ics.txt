@@ -1,0 +1,14 @@
+
+Name                         Device                                               SharingEnabled SharingType
+----                         ------                                               -------------- -----------
+Bluetooth Network Connection Bluetooth Device (Personal Area Network)                      False            
+Ethernet 3                   VirtualBox Host-Only Ethernet Adapter                         False            
+Ethernet 4                   UsbNcm Host Device                                            False            
+Ethernet 5                   Remote NDIS Compatible Device                                  True Private    
+Ethernet 6                   ASIX USB to Gigabit Ethernet Family Adapter                   False            
+vEthernet (Default Switch)   Hyper-V Virtual Ethernet Adapter                              False            
+vEthernet (FSE HostVnic)     Hyper-V Virtual Ethernet Container Adapter                    False            
+Wi-Fi                        MediaTek Wi-Fi 6E MT7922 (RZ616) 160MHz PCIe Adapter           True Public     
+
+
+

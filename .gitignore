@@ -1,0 +1,59 @@
+# Build directories
+build/
+build-*/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+
+# Compiled binaries and libraries
+*.so
+*.so.*
+*.a
+*.lib
+*.dll
+*.dylib
+*.exe
+*.o
+*.obj
+
+# Packaging artifacts
+*.deb
+*.rpm
+*.tar.gz
+*.tar.xz
+*.zip
+*.7z
+
+# Zoom Meeting SDK native binaries (download separately per documentation)
+third_party/zoom-meeting-sdk/*.so*
+third_party/zoom-meeting-sdk/qt_libs/
+third_party/zoom-meeting-sdk/libglib2/
+third_party/zoom-meeting-sdk/imjs/
+
+# Temporary / Log files
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+scratch/
+versions/
+.agents/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# IDE and OS
+.vscode/
+.idea/
+*.user
+Thumbs.db
+.DS_Store
+
+# Ghidra / Reverse Engineering artifacts
+*.gpr
+*.rep/
+*.af
