@@ -3,7 +3,7 @@
   <img src="images/logo.png" alt="ZoomBuddi Penguin Mascot" width="230" />
 
   # ZoomBuddi
-  
+
   **A High-Performance Native Linux Zoom Room Appliance for Embedded ARM Single-Board Computers**
 
   [![Platform](https://img.shields.io/badge/Platform-ARM64%20%7C%20Linux%20%7C%20Ubuntu-orange.svg)](#hardware-support)
@@ -14,103 +14,95 @@
   [![License](https://img.shields.io/badge/License-MIT-green.svg)](#license)
 
   <p align="center">
-    <strong>ZoomBuddi</strong> brings native Zoom Room conference room appliance capabilities to affordable, low-power ARM single-board computers including the <strong>NVIDIA Jetson Nano</strong> and <strong>Raspberry Pi</strong>. Built with modern C++20 and hardware-accelerated Qt 6 Quick / QML, it delivers a dual-display conference experience with commercial AV automation.
+    <strong>ZoomBuddi</strong> brings native Zoom Room conference room appliance capabilities to affordable, low-power ARM single-board computers including the <strong>NVIDIA Jetson Nano</strong> and <strong>Raspberry Pi</strong>. Built with modern C++20 and hardware-accelerated Qt 6 Quick / QML, it delivers a responsive single-screen conference appliance experience with commercial AV automation.
   </p>
 
 </div>
 
 ---
 
-## 📑 Table of Contents
+## Table of Contents
 
-- [Overview & Architecture](#-overview--architecture)
-- [Dual-Display Appliance System](#-dual-display-appliance-system)
-  - [1. TV Display (Screen 1)](#1-tv-display-screen-1---qmlmaintvqml)
-  - [2. Desk Touch Controller (Screen 2)](#2-desk-touch-controller-screen-2---qmlmaincontrollerqml)
-- [Key Features](#-key-features)
-- [Zoom Backends](#-zoom-backends)
-- [Commercial AV Automation (ZR-CSAPI)](#-commercial-av-automation-zr-csapi)
-- [Hardware Pipeline & Compatibility](#-hardware-pipeline--compatibility)
-- [Codebase Structure](#-codebase-structure)
-- [Prerequisites & Build Instructions](#-prerequisites--build-instructions)
-- [Deployment on ARM64 / NVIDIA Jetson](#-deployment-on-arm64--nvidia-jetson)
-- [Project Attribution](#-project-attribution)
+- [Overview & Architecture](#overview--architecture)
+- [Single-Screen Appliance Interface](#single-screen-appliance-interface)
+- [Key Features](#key-features)
+- [Zoom Backends](#zoom-backends)
+- [Commercial AV Automation (ZR-CSAPI)](#commercial-av-automation-zr-csapi)
+- [Hardware Pipeline & Compatibility](#hardware-pipeline--compatibility)
+- [Codebase Structure](#codebase-structure)
+- [Prerequisites & Build Instructions](#prerequisites--build-instructions)
+- [Deployment on ARM64 / NVIDIA Jetson](#deployment-on-arm64--nvidia-jetson)
+- [Project Attribution](#project-attribution)
 
 ---
 
-## 🌟 Overview & Architecture
+## Overview & Architecture
 
 Standard Zoom Rooms hardware packages cost thousands of dollars and depend on proprietary commercial hardware. **ZoomBuddi** bridges this gap by engineering an open, native Linux Zoom Room appliance running directly on accessible ARM64 single-board computers.
 
 ```
-                    ┌────────────────────────────────────────────────────────┐
-                    │                   ZoomBuddi Engine                     │
-                    │               (C++20 / Qt 6 Quick / QML)              │
-                    └───────────┬────────────────────────────────┬───────────┘
-                                │                                │
-                   ┌────────────┴────────────┐      ┌────────────┴────────────┐
-                   ▼                         ▼      ▼                         ▼
-            ┌─────────────┐           ┌─────────────┐┌─────────────┐   ┌─────────────┐
-            │  Screen 1:  │           │  Screen 2:  ││  Meeting    │   │  Commercial │
-            │  TV Display │           │ Desk Touch  ││  SDK / ZRC  │   │  AV Control │
-            │ (Video Wall)│           │ (Neat Pad)  ││   Backend   │   │  (ZR-CSAPI) │
-            └─────────────┘           └─────────────┘└─────────────┘   └─────────────┘
-                   │                         │              │                 │
-                   ▼                         ▼              ▼                 ▼
-             HDMI-0 / TV               Touch Display   Zoom Cloud        TCP 2244 (Crestron)
+┌────────────────────────────────────────────────────────┐
+│                   ZoomBuddi Engine                     │
+│               (C++20 / Qt 6 Quick / QML)              │
+└───────────┬────────────────────────────────┬───────────┘
+            │                                │
+┌───────────┴───────────┐        ┌───────────┴───────────┐
+▼                       ▼        ▼                       ▼
+┌───────────────────────┐ ┌──────────────┐ ┌─────────────┐
+│  Single-Screen Room   │ │ Meeting SDK  │ │ Commercial  │
+│  Appliance Display    │ │ / ZRC Engine │ │ AV Control  │
+│  (Meeting + Controls) │ │   Backend    │ │  (ZR-CSAPI) │
+└───────────────────────┘ └──────────────┘ └─────────────┘
+            │                    │                 │
+            ▼                    ▼                 ▼
+   HDMI / Touchscreen       Zoom Cloud       TCP 2244 (Crestron)
 ```
 
-- **Dual-Display Decoupling:** Separates conference room video rendering from user controls.
+- **Single-Screen Appliance Design:** Runs a full-screen unified meeting experience on a single connected display or touchscreen.
 - **Hardware-Accelerated QML:** Smooth 60 FPS user interface rendered using Qt Quick's Scene Graph.
 - **Direct Zoom Meeting SDK Integration:** Connects directly into Zoom infrastructure with raw video frame streaming (`QQuickImageProvider`) and audio sinks.
 - **Zero Heavy Electron Bloat:** Lightweight native binary requiring minimal RAM and CPU overhead.
 
 ---
 
-## 🖥️ Dual-Display Appliance System
+## Single-Screen Appliance Interface
 
-ZoomBuddi replicates enterprise conference room hardware (such as Neat Pad, Poly Studio, and Cisco Room kits) using a dual-display topology:
+ZoomBuddi provides a unified, single-screen interface tailored for embedded displays, touch monitors, or meeting room TVs:
 
-### 1. TV Display (Screen 1 - `qml/MainTV.qml`)
-- **Idle State:** Displays high-resolution ambient wallpaper, room name (e.g. `ZoomRoom2`), live digital clock and date, 6-letter ad-hoc pairing key (`RPUEOO`), and meeting status cards.
-- **In-Meeting State:** Full-screen video conference wall featuring a dynamic participant gallery grid displaying up to 9 concurrent 360p video streams driven by Zoom raw data frames (`image://meetingvideo/<userId>`), active speaker highlights, and reaction emoji overlays.
-- **Diagnostics Access:** Press `F12` or click the status icon to toggle the on-screen diagnostics overlay.
-
-### 2. Desk Touch Controller (Screen 2 - `qml/MainController.qml`)
-- Modeled after dedicated tabletop controllers (Neat Pad, Poly TC8).
-- **Direct Dial Keypad:** Dedicated dial pad to enter Meeting ID and Passcodes with touch and physical keyboard support.
-- **In-Meeting Controller (`MeetingControls.qml`):** Crisp controls for Mute Mic, Camera Stop/Start, Screen Sharing, Participants management, Security Lock, and End Meeting.
-- **Pairing & Credentials (`PairingView.qml`):** Enter ZRC pairing codes or paste Zoom Meeting SDK JWT credentials.
-- **Audio & Video Settings (`SettingsView.qml`):** Real-time microphone VU meter, test audio speaker tone generator, and PTZ camera presets.
-- **Diagnostics Console (`DebugTerminal.qml`):** Full live diagnostics console with real-time log output, error toasts, and event filtering.
+- **Idle State:** Displays high-resolution ambient wallpaper, room name, live digital clock and date, pairing key, and meeting launch cards (Start Meeting, Join Meeting, Direct Dial).
+- **In-Meeting State:** Full-screen video conference view featuring dynamic participant gallery streaming driven by Zoom raw data frames (`image://meetingvideo/<userId>`), active speaker highlighting, and on-screen meeting controls.
+- **Direct Dial Keypad:** Dedicated dial pad to enter Meeting ID and Passcodes with touch and keyboard support.
+- **Meeting Controls:** Integrated controls for Mute Microphone, Camera Toggle, Screen Sharing, Participant management, and Leave Meeting.
+- **Audio & Video Settings:** Real-time microphone VU level meter, speaker test tones, and camera preferences.
+- **Diagnostics Console:** Real-time Qt/SDK log streaming, backend status monitoring, and alert notifications.
 
 ---
 
-## 🚀 Key Features
+## Key Features
 
 - **Direct Dial Keypad & Input Handling:**
   - Numbers-only input enforcement rejecting non-numeric characters.
   - Automatic Meeting ID formatting as digits are typed (`123 4567 8901`).
-  - Active field switching with vivid Zoom Blue indicators.
-  - Passcode visibility toggle (`👁`) for quick room verification.
+  - Active field switching with clear input focus indicators.
+  - Passcode visibility toggle for quick room verification.
 - **Live Backend Diagnostics Terminal:**
   - Real-time Qt/SDK log streaming (`qDebug`, `qInfo`, `qWarning`, `qCritical`).
   - Automatic error toast notifications when backend anomalies occur.
-  - Filter chips for Errors (🔴), Warnings (🟠), and Info (🔵) with keyword search.
-  - Built-in `⚡ Simulate Error` and `🔊 Audio Check` test tools.
+  - Filter chips for Errors, Warnings, and Info with keyword search.
+  - Built-in error simulation and audio check test tools.
 - **Raw Media Streaming:**
   - `MeetingVideoProvider` streams raw YUV/RGB frames directly into QML UI elements without intermediate disk writes or IPC lag.
-  - V4L2 camera autodetection and ALSA audio device binding.
+  - Linux V4L2 camera autodetection and ALSA audio device binding.
 
 ---
 
-## 🛡️ Zoom Backends
+## Zoom Backends
 
 ZoomBuddi supports dual backends selectable at build or runtime:
 
 1. **Zoom Meeting SDK (`-DOPENROOM_BACKEND=MEETING`)**
    - Native C++ Linux ARM64 Zoom Meeting SDK endpoint.
-   - Authenticate via command-line `--jwt <token>`, environment variable `OPENROOM_MEETING_SDK_JWT`, or directly through the touch controller settings.
+   - Authenticate via command-line `--jwt <token>`, environment variable `OPENROOM_MEETING_SDK_JWT`, or directly through settings.
    - Full support for raw audio and video frame handling.
 
 2. **Zoom Rooms Controller SDK (`-DOPENROOM_BACKEND=ZRC`)**
@@ -118,7 +110,7 @@ ZoomBuddi supports dual backends selectable at build or runtime:
 
 ---
 
-## 🔌 Crestron & Commercial AV Automation (ZR-CSAPI)
+## Crestron & Commercial AV Automation (ZR-CSAPI)
 
 ZoomBuddi implements a native TCP server listening on port **2244** providing full compatibility with Zoom's **Command Line / Control System API (ZR-CSAPI)**:
 
@@ -143,20 +135,19 @@ ZoomBuddi implements a native TCP server listening on port **2244** providing fu
 
 ---
 
-## 🔌 Hardware Pipeline & Compatibility
+## Hardware Pipeline & Compatibility
 
 | Component | Target Device | Pipeline / Interface |
 |-----------|---------------|----------------------|
 | **Core SBC** | NVIDIA Jetson Nano / Raspberry Pi 4/5 | Linux ARM64 (Ubuntu 20.04 / 22.04 / Debian) |
-| **TV Display** | Conference Room Screen / Projector | HDMI-0 (`1920x1080 @ 60Hz`) |
-| **Controller** | 7"-10" Capacitive Touchscreen | HDMI-1 / DSI / USB Touch (`1280x800`) |
+| **Display** | Room Monitor / TV / Touchscreen | HDMI (`1920x1080` or `1280x800 @ 60Hz`) |
 | **Camera** | UVC USB Webcams / PTZ Conference Cams | Linux V4L2 (`/dev/video0`) |
 | **Audio** | USB Speakerphone / Conference Puck | ALSA / PulseAudio / PipeWire |
 | **Control** | Crestron / Extron Touchpanel | Ethernet TCP Port 2244 |
 
 ---
 
-## 🗺️ Codebase Structure
+## Codebase Structure
 
 ```
 ZoomBuddi/
@@ -177,8 +168,8 @@ ZoomBuddi/
 │   └── MeetingVideoProvider.h/.cpp# QQuickImageProvider streaming raw video to QML
 │
 ├── qml/                           # Hardware-Accelerated Qt Quick / QML User Interface
-│   ├── MainTV.qml                 # Screen 1: Room TV display (video wall, gallery grid)
-│   ├── MainController.qml         # Screen 2: Tabletop touch controller
+│   ├── MainTV.qml                 # Main Room Display (video wall, gallery grid)
+│   ├── MainController.qml         # Tabletop touch controller interface
 │   ├── background.jpg             # Ambient idle wallpaper
 │   ├── qml.qrc                    # Qt resource bundle
 │   └── components/                # Modular UI components
@@ -188,7 +179,7 @@ ZoomBuddi/
 │       ├── MeetingControls.qml    # In-meeting controls (mute, camera, share, leave)
 │       ├── PairingView.qml        # ZRC pairing code & Meeting SDK JWT entry
 │       ├── SettingsView.qml       # Audio VU meters, speaker test tone, PTZ presets
-│       └── ReactionOverlay.qml    # Floating reaction emojis
+│       └── ReactionOverlay.qml    # Floating reaction animations
 │
 ├── deployment/                    # Target deployment and provisioning tools
 │   └── arm64/                     # NVIDIA Jetson & ARM64 target deployment tools
@@ -205,7 +196,7 @@ ZoomBuddi/
 
 ---
 
-## 🛠️ Prerequisites & Build Instructions
+## Prerequisites & Build Instructions
 
 ### 1. Install System Dependencies (Ubuntu / Debian ARM64 or x86_64)
 
@@ -234,10 +225,10 @@ cmake --build build
 ### 3. Launching
 
 ```bash
-# Side-by-side mode (simulates TV and Touch Controller on a single monitor)
-./build/openroom_native --split
+# Run in appliance windowed mode
+./build/openroom_native
 
-# Dual-screen kiosk mode (production deployment across two physical displays)
+# Production full-screen kiosk mode
 ./build/openroom_native --kiosk
 
 # Authenticate with Zoom Meeting SDK JWT directly:
@@ -246,22 +237,22 @@ cmake --build build
 
 ---
 
-## 🚀 Deployment on ARM64 / NVIDIA Jetson
+## Deployment on ARM64 / NVIDIA Jetson
 
 For embedded installations using serial UART:
 - **Port:** `COM17` (or `/dev/ttyUSB0`)
 - **Baud Rate:** `115200`
-- **Helper Script:** Run `python tools/export_to_jetson.py` to automatically bundle updated source code, transmit it over the serial connection, and trigger a native recompile on the target.
+- **Helper Script:** Run `python tools/export_to_jetson.py` to bundle updated source code, transmit it over the serial connection, and trigger a native recompile on the target.
 
 ---
 
-## 📄 License
+## License
 
 This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
 
 ---
 
-## 🤝 Project Attribution
+## Project Attribution
 
 Developed as part of the **Zoom Fellows** initiative at **Arizona State University (Next Lab)**.
 Special thanks to the open-source Linux media community and the Zoom Developer Platform teams.
