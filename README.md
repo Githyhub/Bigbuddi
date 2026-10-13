@@ -61,7 +61,6 @@ Standard Zoom Rooms hardware packages cost thousands of dollars and depend on pr
 - **Single-Screen Appliance Design:** Runs a full-screen unified meeting experience on a single connected display or touchscreen.
 - **Hardware-Accelerated QML:** Smooth 60 FPS user interface rendered using Qt Quick's Scene Graph.
 - **Direct Zoom Meeting SDK Integration:** Connects directly into Zoom infrastructure with raw video frame streaming (`QQuickImageProvider`) and audio sinks.
-- **Zero Heavy Electron Bloat:** Lightweight native binary requiring minimal RAM and CPU overhead.
 
 ---
 
