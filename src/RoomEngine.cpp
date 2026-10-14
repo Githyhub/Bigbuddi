@@ -201,15 +201,14 @@ bool RoomEngine::clearMeetingSdkCredentials()
 #endif
 }
 
-bool RoomEngine::saveOAuthCredentials(const QString &clientId, const QString &clientSecret)
+bool RoomEngine::saveOAuthCredentials(const QString &publicClientId)
 {
 #ifdef USE_MEETING_SDK_BACKEND
-    m_oauthStatus = QStringLiteral("Saving OAuth credentials to Ubuntu Keyring…");
+    m_oauthStatus = QStringLiteral("Saving Public Client ID…");
     emit oauthStateChanged();
-    return m_zrcAdapter->saveOAuthCredentials(clientId, clientSecret);
+    return m_zrcAdapter->saveOAuthCredentials(publicClientId);
 #else
-    Q_UNUSED(clientId)
-    Q_UNUSED(clientSecret)
+    Q_UNUSED(publicClientId)
     return false;
 #endif
 }
@@ -223,10 +222,10 @@ bool RoomEngine::clearOAuthCredentials()
 #endif
 }
 
-bool RoomEngine::startOAuthDeviceAuthorization()
+bool RoomEngine::startOAuthAuthorization()
 {
 #ifdef USE_MEETING_SDK_BACKEND
-    return m_zrcAdapter->startOAuthDeviceAuthorization();
+    return m_zrcAdapter->startOAuthAuthorization();
 #else
     return false;
 #endif

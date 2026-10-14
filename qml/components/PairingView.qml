@@ -363,8 +363,8 @@ ScrollView {
 
         Rectangle {
             Layout.fillWidth: true
-            height: !room.oauthCredentialsStored ? 410
-                    : room.oauthVerificationUrl.length > 0 ? 360
+            height: !room.oauthCredentialsStored ? 355
+                    : room.oauthVerificationUrl.length > 0 ? 390
                     : room.oauthAuthorized ? 235 : 285
             radius: 20
             color: BrandTheme.cardBg
@@ -388,7 +388,7 @@ ScrollView {
                 Text {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: "A public Zoom OAuth app can request the short-lived local-recording join token used for participant video. Add the local recording token read scope and enable Use App on Device."
+                    text: "Use the Public Client ID from Zoom with PKCE. Add the local recording token read scope and register http://127.0.0.1/callback in the OAuth allow list. The browser opens only for Zoom consent."
                     color: BrandTheme.textSecondary
                     font.pixelSize: 13
                 }
@@ -412,37 +412,9 @@ ScrollView {
                         inputMethodHints: Qt.ImhNoPredictiveText
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: "OAuth Client ID"
+                            text: "Zoom Public Client ID"
                             color: BrandTheme.text
                             visible: oauthClientIdInput.text.length === 0
-                        }
-                    }
-                }
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 48
-                    radius: 10
-                    color: BrandTheme.midnightBlue
-                    border.color: BrandTheme.borderSlate
-                    visible: !room.oauthCredentialsStored
-
-                    TextInput {
-                        id: oauthClientSecretInput
-                        objectName: "oauthClientSecretInput"
-                        anchors.fill: parent
-                        anchors.margins: 12
-                        color: BrandTheme.textPrimary
-                        font.pixelSize: 14
-                        echoMode: TextInput.Password
-                        passwordCharacter: "•"
-                        selectByMouse: true
-                        clip: true
-                        inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "OAuth Client Secret"
-                            color: BrandTheme.text
-                            visible: oauthClientSecretInput.text.length === 0
                         }
                     }
                 }
@@ -451,9 +423,8 @@ ScrollView {
                     objectName: "saveOAuthCredentialsButton"
                     Layout.fillWidth: true
                     implicitHeight: 46
-                    text: "Save OAuth credentials in keyring"
+                    text: "Save Public Client ID"
                     enabled: oauthClientIdInput.text.trim().length > 0
-                             && oauthClientSecretInput.text.length > 0
                     visible: !room.oauthCredentialsStored
                     font.bold: true
                     contentItem: Text {
@@ -468,9 +439,8 @@ ScrollView {
                         color: saveOAuthCredentialsButton.enabled ? BrandTheme.buttonTint : BrandTheme.fieldTint
                     }
                     onClicked: {
-                        if (room.saveOAuthCredentials(oauthClientIdInput.text, oauthClientSecretInput.text)) {
+                        if (room.saveOAuthCredentials(oauthClientIdInput.text)) {
                             oauthClientIdInput.clear()
-                            oauthClientSecretInput.clear()
                         }
                     }
                 }
@@ -490,14 +460,13 @@ ScrollView {
                         verticalAlignment: Text.AlignVCenter
                     }
                     background: Rectangle { radius: 10; color: BrandTheme.buttonTint }
-                    onClicked: room.startOAuthDeviceAuthorization()
+                    onClicked: room.startOAuthAuthorization()
                 }
                 Text {
                     Layout.fillWidth: true
                     visible: room.oauthVerificationUrl.length > 0
                     wrapMode: Text.WrapAnywhere
-                    text: "Open: " + room.oauthVerificationUrl
-                          + (room.oauthUserCode.length > 0 ? "\nCode: " + room.oauthUserCode : "")
+                    text: "Zoom consent URL: " + room.oauthVerificationUrl
                     color: BrandTheme.zoomBlue
                     font.pixelSize: 14
                     font.bold: true
@@ -515,7 +484,7 @@ ScrollView {
                     objectName: "removeOAuthCredentialsButton"
                     Layout.fillWidth: true
                     implicitHeight: 40
-                    text: "Remove OAuth credentials and authorization"
+                    text: "Remove Public OAuth authorization"
                     visible: room.oauthCredentialsStored
                     font.bold: true
                     contentItem: Text {

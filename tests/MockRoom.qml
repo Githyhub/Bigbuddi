@@ -55,7 +55,7 @@ QtObject {
     function clearMeetingSdkCredentials() { return true }
     function saveOAuthCredentials() { oauthSaveCalls++; return true }
     function clearOAuthCredentials() { oauthClearCalls++; return true }
-    function startOAuthDeviceAuthorization() { oauthAuthorizeCalls++; return true }
+    function startOAuthAuthorization() { oauthAuthorizeCalls++; return true }
     function unpairRoom() { return true }
     function startInstantMeeting() { return true }
     function leaveMeeting() { leaveCalls++; return true }

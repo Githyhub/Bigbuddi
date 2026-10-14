@@ -188,21 +188,18 @@ int main(int argc, char **argv)
     }
     controller.rootObject()->setProperty("currentTab", "pair");
     auto *oauthClientId = find("oauthClientIdInput");
-    auto *oauthClientSecret = find("oauthClientSecretInput");
     oauthClientId->setProperty("text", "public-oauth-client");
-    oauthClientSecret->setProperty("text", "keyring-only-secret");
     check(QMetaObject::invokeMethod(find("saveOAuthCredentialsButton"), "clicked"),
-          "OAuth credentials save button works");
+          "Public OAuth Client ID save button works");
     check(room->property("oauthSaveCalls").toInt() == 1,
           "OAuth credentials are forwarded to the backend once");
     room->setProperty("oauthCredentialsStored", true);
     settle();
     check(QMetaObject::invokeMethod(find("authorizeOAuthButton"), "clicked"),
-          "OAuth device authorization button works");
+          "OAuth PKCE authorization button works");
     check(room->property("oauthAuthorizeCalls").toInt() == 1,
-          "OAuth device authorization is forwarded to the backend once");
-    room->setProperty("oauthVerificationUrl", "https://zoom.us/oauth/device");
-    room->setProperty("oauthUserCode", "ABCD-1234");
+          "OAuth PKCE authorization is forwarded to the backend once");
+    room->setProperty("oauthVerificationUrl", "https://zoom.us/oauth/authorize");
     settle();
     check(find("removeOAuthCredentialsButton")->property("visible").toBool(),
           "OAuth keyring credentials can be removed from settings");

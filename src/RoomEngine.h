@@ -129,9 +129,9 @@ public:
     Q_INVOKABLE bool authenticateMeetingSdk(const QString &jwt);
     Q_INVOKABLE bool saveMeetingSdkCredentials(const QString &clientId, const QString &clientSecret);
     Q_INVOKABLE bool clearMeetingSdkCredentials();
-    Q_INVOKABLE bool saveOAuthCredentials(const QString &clientId, const QString &clientSecret);
+    Q_INVOKABLE bool saveOAuthCredentials(const QString &publicClientId);
     Q_INVOKABLE bool clearOAuthCredentials();
-    Q_INVOKABLE bool startOAuthDeviceAuthorization();
+    Q_INVOKABLE bool startOAuthAuthorization();
     Q_INVOKABLE bool unpairRoom();
     Q_INVOKABLE bool startInstantMeeting();
     Q_INVOKABLE bool joinMeeting(const QString &meetingId, const QString &passcode = "");
