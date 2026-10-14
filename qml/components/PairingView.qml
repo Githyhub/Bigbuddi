@@ -463,13 +463,22 @@ ScrollView {
                     onClicked: room.startOAuthAuthorization()
                 }
                 Text {
+                    id: oauthVerificationLink
+                    objectName: "oauthVerificationLink"
                     Layout.fillWidth: true
                     visible: room.oauthVerificationUrl.length > 0
                     wrapMode: Text.WrapAnywhere
-                    text: "Zoom consent URL: " + room.oauthVerificationUrl
+                    textFormat: Text.RichText
+                    linkColor: BrandTheme.zoomBlue
+                    text: "Zoom consent URL: <a href=\""
+                          + room.oauthVerificationUrl.replace(/&/g, "&amp;").replace(/\"/g, "&quot;")
+                          + "\">Open Zoom authorization</a>"
                     color: BrandTheme.zoomBlue
                     font.pixelSize: 14
                     font.bold: true
+                    onLinkActivated: function(link) {
+                        Qt.openUrlExternally(link)
+                    }
                 }
                 Text {
                     Layout.fillWidth: true

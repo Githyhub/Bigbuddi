@@ -201,6 +201,8 @@ int main(int argc, char **argv)
           "OAuth PKCE authorization is forwarded to the backend once");
     room->setProperty("oauthVerificationUrl", "https://zoom.us/oauth/authorize");
     settle();
+    check(find("oauthVerificationLink")->property("text").toString().contains("href="),
+          "OAuth authorization URL is rendered as a clickable link");
     check(find("removeOAuthCredentialsButton")->property("visible").toBool(),
           "OAuth keyring credentials can be removed from settings");
     check(QMetaObject::invokeMethod(find("removeOAuthCredentialsButton"), "clicked"),
