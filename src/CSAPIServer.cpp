@@ -1,25 +1,3 @@
-/**
- * CSAPIServer.cpp
- *
- * Crestron / Extron / AMX / Q-SYS Automation Server for OpenRoom.
- *
- * What is ZR-CSAPI?
- * The Zoom Rooms Command Line / Control System API (ZR-CSAPI) is the industry standard
- * ASCII TCP protocol (listening on port 2244) used by commercial AV processors
- * to monitor and control conference rooms.
- *
- * Supported workflows:
- * - Status Broadcasts: Whenever call status, mute state, or camera state changes,
- *   a line such as `*s Call Status: InMeeting` is broadcast to all connected touchpanels.
- * - Command Execution: Commands like `zCommand Dial Start: <id>`, `zCommand Audio Mute: on`,
- *   and `zCommand Call Disconnect` are parsed, validated, and relayed to RoomEngine.
- *
- * AV Integrator Tip:
- * You can test this live with telnet or netcat:
- *   nc <jetson-ip> 2244
- *   zStatus Call
- */
-
 #include "CSAPIServer.h"
 #include "RoomEngine.h"
 #include <QDebug>

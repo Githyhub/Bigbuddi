@@ -1,257 +1,117 @@
-<div align="center">
+# OpenRoom
 
-  <img src="images/logo.png" alt="ZoomBuddi Penguin Mascot" width="230" />
+OpenRoom is a native C++20 / Qt 6 single-display meeting appliance with a keypad,
+participant gallery, meeting controls, and live backend console. This beta uses the public Zoom
+Meeting SDK on ARM64 Ubuntu. The optional ZRC backend controls an existing
+Zoom Room instead.
 
-  # ZoomBuddi
+> This is a Meeting SDK application, not the official Zoom Rooms media client.
+> The optional ZRC mode requires a separate, already activated Zoom Room.
 
-  **A High-Performance Native Linux Zoom Room Appliance for Embedded ARM Single-Board Computers**
+## Jetson development branch
 
-  [![Platform](https://img.shields.io/badge/Platform-ARM64%20%7C%20Linux%20%7C%20Ubuntu-orange.svg)](#hardware-support)
-  [![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C.svg)](#architecture)
-  [![Qt](https://img.shields.io/badge/Qt-6.x%20%2F%20QML-41CD52.svg)](#architecture)
-  [![Zoom SDK](https://img.shields.io/badge/Zoom%20Meeting%20SDK-Linux%20ARM64-2D8CFF.svg)](#zoom-backends)
-  [![ZR-CSAPI](https://img.shields.io/badge/Commercial%20AV-ZR--CSAPI%20Port%202244-purple.svg)](#crestron--commercial-av-automation-zr-csapi)
-  [![License](https://img.shields.io/badge/License-MIT-green.svg)](#license)
+The single-display appliance, camera and microphone diagnostics, and native
+participant-video receiver are developed on `jetson-video-rendering`.
 
-  <p align="center">
-    <strong>ZoomBuddi</strong> brings native Zoom Room conference room appliance capabilities to affordable, low-power ARM single-board computers including the <strong>NVIDIA Jetson Nano</strong> and <strong>Raspberry Pi</strong>. Built with modern C++20 and hardware-accelerated Qt 6 Quick / QML, it delivers a responsive single-screen conference appliance experience with commercial AV automation.
-  </p>
+See [UI modernization](docs/UI_MODERNIZATION.md) for scope, build/tests and
+[Backend console](docs/BACKEND_CONSOLE.md) for log-window controls.
+See [Camera and microphone checks](docs/DEVICE_CHECKS.md) for local tests and
+the consent-gated support installation popup.
+Proprietary SDK packages, build outputs, and credentials are excluded from Git.
 
-</div>
+## Features
 
----
+The interface uses transparent panels over the bundled `Gradient Strides.jpg`
+wallpaper (`qml/background.jpg`). Text stays white; navy brand colors tint the
+panels and controls without hiding the image. Tokens and transparency values
+live in `qml/components/BrandTheme.qml`.
 
-## Table of Contents
+- Native Qt Quick single-display interface: keypad and lobby share the main window.
+- Participant video and a touch control bar appear on the same display during meetings.
+- Native ARM64 Meeting SDK integration; activation-code pairing in optional ZRC mode.
+- Meeting start, join, passcode, leave/end, audio, and video controls.
+- Main-thread Linux SDK heartbeat at 150 ms.
+- Multi-client ZR-CSAPI TCP server on port 2244.
+- x86_64 emulation mode for desktop/WSL development.
+- Simplified dark lobby without a calendar or local whiteboard.
+- Backend log window with selectable/copyable output and a controller shortcut.
 
-- [Overview & Architecture](#overview--architecture)
-- [Single-Screen Appliance Interface](#single-screen-appliance-interface)
-- [Key Features](#key-features)
-- [Zoom Backends](#zoom-backends)
-- [Commercial AV Automation (ZR-CSAPI)](#commercial-av-automation-zr-csapi)
-- [Hardware Pipeline & Compatibility](#hardware-pipeline--compatibility)
-- [Codebase Structure](#codebase-structure)
-- [Prerequisites & Build Instructions](#prerequisites--build-instructions)
-- [Deployment on ARM64 / NVIDIA Jetson](#deployment-on-arm64--nvidia-jetson)
-- [Project Attribution](#project-attribution)
+## Requirements
 
----
+- Linux with Qt 6 Core, Gui, QML, Quick, Quick Controls 2, and Network development packages.
+- CMake 3.16+, Ninja, and a C++20 compiler.
+- For native ZRC operation: ARM64 Linux, glibc 2.27+, Zoom/network firewall access, and an activated Zoom Room.
 
-## Overview & Architecture
-
-Standard Zoom Rooms hardware packages cost thousands of dollars and depend on proprietary commercial hardware. **ZoomBuddi** bridges this gap by engineering an open, native Linux Zoom Room appliance running directly on accessible ARM64 single-board computers.
-
-```
-┌────────────────────────────────────────────────────────┐
-│                   ZoomBuddi Engine                     │
-│               (C++20 / Qt 6 Quick / QML)              │
-└───────────┬────────────────────────────────┬───────────┘
-            │                                │
-┌───────────┴───────────┐        ┌───────────┴───────────┐
-▼                       ▼        ▼                       ▼
-┌───────────────────────┐ ┌──────────────┐ ┌─────────────┐
-│  Single-Screen Room   │ │ Meeting SDK  │ │ Commercial  │
-│  Appliance Display    │ │ / ZRC Engine │ │ AV Control  │
-│  (Meeting + Controls) │ │   Backend    │ │  (ZR-CSAPI) │
-└───────────────────────┘ └──────────────┘ └─────────────┘
-            │                    │                 │
-            ▼                    ▼                 ▼
-   HDMI / Touchscreen       Zoom Cloud       TCP 2244 (Crestron)
-```
-
-- **Single-Screen Appliance Design:** Runs a full-screen unified meeting experience on a single connected display or touchscreen.
-- **Hardware-Accelerated QML:** Smooth 60 FPS user interface rendered using Qt Quick's Scene Graph.
-- **Direct Zoom Meeting SDK Integration:** Connects directly into Zoom infrastructure with raw video frame streaming (`QQuickImageProvider`) and audio sinks.
-
----
-
-## Single-Screen Appliance Interface
-
-ZoomBuddi provides a unified, single-screen interface tailored for embedded displays, touch monitors, or meeting room TVs:
-
-- **Idle State:** Displays high-resolution ambient wallpaper, room name, live digital clock and date, pairing key, and meeting launch cards (Start Meeting, Join Meeting, Direct Dial).
-- **In-Meeting State:** Full-screen video conference view featuring dynamic participant gallery streaming driven by Zoom raw data frames (`image://meetingvideo/<userId>`), active speaker highlighting, and on-screen meeting controls.
-- **Direct Dial Keypad:** Dedicated dial pad to enter Meeting ID and Passcodes with touch and keyboard support.
-- **Meeting Controls:** Integrated controls for Mute Microphone, Camera Toggle, Screen Sharing, Participant management, and Leave Meeting.
-- **Audio & Video Settings:** Real-time microphone VU level meter, speaker test tones, and camera preferences.
-- **Diagnostics Console:** Real-time Qt/SDK log streaming, backend status monitoring, and alert notifications.
-
----
-
-## Key Features
-
-- **Direct Dial Keypad & Input Handling:**
-  - Numbers-only input enforcement rejecting non-numeric characters.
-  - Automatic Meeting ID formatting as digits are typed (`123 4567 8901`).
-  - Active field switching with clear input focus indicators.
-  - Passcode visibility toggle for quick room verification.
-- **Live Backend Diagnostics Terminal:**
-  - Real-time Qt/SDK log streaming (`qDebug`, `qInfo`, `qWarning`, `qCritical`).
-  - Automatic error toast notifications when backend anomalies occur.
-  - Filter chips for Errors, Warnings, and Info with keyword search.
-  - Built-in error simulation and audio check test tools.
-- **Raw Media Streaming:**
-  - `MeetingVideoProvider` streams raw YUV/RGB frames directly into QML UI elements without intermediate disk writes or IPC lag.
-  - Linux V4L2 camera autodetection and ALSA audio device binding.
-
----
-
-## Zoom Backends
-
-ZoomBuddi supports dual backends selectable at build or runtime:
-
-1. **Zoom Meeting SDK (`-DOPENROOM_BACKEND=MEETING`)**
-   - Native C++ Linux ARM64 Zoom Meeting SDK endpoint.
-   - Authenticate via command-line `--jwt <token>`, environment variable `OPENROOM_MEETING_SDK_JWT`, or directly through settings.
-   - Full support for raw audio and video frame handling.
-
-2. **Zoom Rooms Controller SDK (`-DOPENROOM_BACKEND=ZRC`)**
-   - Connects to an existing Zoom Room host using standard activation codes or IP pairing.
-
----
-
-## Crestron & Commercial AV Automation (ZR-CSAPI)
-
-ZoomBuddi implements a native TCP server listening on port **2244** providing full compatibility with Zoom's **Command Line / Control System API (ZR-CSAPI)**:
-
-- **Compatible Systems:** Crestron, Extron, AMX, Q-SYS, Bitfocus Companion.
-- **Broadcast Status:**
-  ```text
-  *s Call Status: InMeeting
-  *s Audio Mute: on
-  *s Video Mute: off
-  ```
-- **Supported Control Commands:**
-  ```text
-  zCommand Dial Start: 12345678901 mypasscode
-  zCommand Audio Mute: on
-  zCommand Call Disconnect
-  ```
-- **Test with Netcat:**
-  ```bash
-  nc 127.0.0.1 2244
-  zStatus Call
-  ```
-
----
-
-## Hardware Pipeline & Compatibility
-
-| Component | Target Device | Pipeline / Interface |
-|-----------|---------------|----------------------|
-| **Core SBC** | NVIDIA Jetson Nano / Raspberry Pi 4/5 | Linux ARM64 (Ubuntu 20.04 / 22.04 / Debian) |
-| **Display** | Room Monitor / TV / Touchscreen | HDMI (`1920x1080` or `1280x800 @ 60Hz`) |
-| **Camera** | UVC USB Webcams / PTZ Conference Cams | Linux V4L2 (`/dev/video0`) |
-| **Audio** | USB Speakerphone / Conference Puck | ALSA / PulseAudio / PipeWire |
-| **Control** | Crestron / Extron Touchpanel | Ethernet TCP Port 2244 |
-
----
-
-## Codebase Structure
-
-```
-ZoomBuddi/
-├── CMakeLists.txt                 # Root CMake configuration (Qt6, Meeting SDK, ZRC SDK)
-├── README.md                      # Project documentation and architectural guide
-├── run.sh                         # Linux build and launch script
-│
-├── images/                        # Mascot, logo, and visual assets
-│   ├── logo.png                   # Primary ZoomBuddi penguin mascot logo
-│   └── zoombuddi_penguin_*.png    # Transparent and outlined mascot variants
-│
-├── src/                           # Core C++20 Backend & Engine
-│   ├── main.cpp                   # Application entry point: screen layout, CLI flags
-│   ├── RoomEngine.h / .cpp        # Primary controller bridging C++ SDK events to QML
-│   ├── MeetingSDKAdapter.h / .cpp # Native Zoom Meeting SDK endpoint adapter
-│   ├── ZRCSDKAdapter.h / .cpp     # Zoom Rooms Controller (ZRC) SDK adapter
-│   ├── CSAPIServer.h / .cpp       # Crestron/Extron ZR-CSAPI server on port 2244
-│   └── MeetingVideoProvider.h/.cpp# QQuickImageProvider streaming raw video to QML
-│
-├── qml/                           # Hardware-Accelerated Qt Quick / QML User Interface
-│   ├── MainTV.qml                 # Main Room Display (video wall, gallery grid)
-│   ├── MainController.qml         # Tabletop touch controller interface
-│   ├── background.jpg             # Ambient idle wallpaper
-│   ├── qml.qrc                    # Qt resource bundle
-│   └── components/                # Modular UI components
-│       ├── BrandTheme.qml         # Zoom theme tokens (colors, typography, spacing)
-│       ├── DialPad.qml            # Conference dial pad with numeric input formatting
-│       ├── DebugTerminal.qml      # Live diagnostics console with error toasts
-│       ├── MeetingControls.qml    # In-meeting controls (mute, camera, share, leave)
-│       ├── PairingView.qml        # ZRC pairing code & Meeting SDK JWT entry
-│       ├── SettingsView.qml       # Audio VU meters, speaker test tone, PTZ presets
-│       └── ReactionOverlay.qml    # Floating reaction animations
-│
-├── deployment/                    # Target deployment and provisioning tools
-│   └── arm64/                     # NVIDIA Jetson & ARM64 target deployment tools
-│       ├── DEPLOY.md              # Target system setup guide
-│       ├── SERIAL-CONSOLE.md      # Serial UART console configuration
-│       ├── setup-arm64.sh         # Dependency installer for Ubuntu ARM64
-│       └── launch-openroom.sh     # Auto-display detection and kiosk launcher
-│
-├── packaging/                     # Debian package specs and systemd unit files
-├── tests/                         # Automated validation suites (e.g. test_csapi.py)
-├── tools/                         # Utilities (JWT tester, serial export tools)
-└── third_party/                   # Third-party dependencies & Zoom SDK headers
-```
-
----
-
-## Prerequisites & Build Instructions
-
-### 1. Install System Dependencies (Ubuntu / Debian ARM64 or x86_64)
+## Build
 
 ```bash
-sudo apt update
-sudo apt install -y \
-  build-essential cmake ninja-build file pkgconf \
-  qt6-base-dev qt6-declarative-dev \
-  qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
-  qml6-module-qtquick-templates qml6-module-qtqml-workerscript \
-  libgtkmm-3.0-dev libx11-xcb1 libxcb-xfixes0 libxcb-shape0 \
-  libxcb-shm0 libxcb-randr0 libxcb-image0 libxcb-keysyms1 libxcb-xtest0 \
-  qtkeychain-qt6-dev gnome-keyring libsecret-tools
-```
-
-### 2. Configure and Compile
-
-```bash
-# Configure with CMake and Ninja
 cmake -B build -S . -G Ninja -DOPENROOM_BACKEND=MEETING
-
-# Build native binary
 cmake --build build
 ```
 
-### 3. Launching
+Place the Linux ARM64 Meeting SDK in `third_party/zoom-meeting-sdk/` (not stored
+in Git). Native Meeting SDK builds also require Qt6Keychain. On x86_64 the
+Meeting backend uses host emulation; it does not load the ARM64 SDK library.
+
+## Run
 
 ```bash
-# Run in appliance windowed mode
-./build/openroom_native
-
-# Production full-screen kiosk mode
-./build/openroom_native --kiosk
-
-# Authenticate with Zoom Meeting SDK JWT directly:
-./build/openroom_native --kiosk --jwt "<YOUR_ZOOM_SDK_JWT>"
+./run.sh
 ```
 
----
+Useful options:
 
-## Deployment on ARM64 / NVIDIA Jetson
+```bash
+./build/openroom_native --kiosk
+```
 
-For embedded installations using serial UART:
-- **Port:** `COM17` (or `/dev/ttyUSB0`)
-- **Baud Rate:** `115200`
-- **Helper Script:** Run `python tools/export_to_jetson.py` to bundle updated source code, transmit it over the serial connection, and trigger a native recompile on the target.
+The application uses the primary display even when additional monitors are connected.
+The keypad is visible immediately; wide displays also show the room lobby beside it.
+Top and bottom bars are hidden. The floating **settings gear** opens meeting
+controls, backend logs, audio setup, SDK status, and appliance settings.
+**Meeting controls** opens the existing advanced controls; **Leave / end meeting**
+opens the confirmation. Leaving a meeting returns to the keypad. **Ctrl+,** opens
+the gear menu; **Ctrl+Shift+L** opens backend logs.
+In Settings, **Open Cheese** tests the webcam and **Open Volume Control**
+selects the microphone. **Audio setup** opens Volume Control during a meeting.
+See [Camera and microphone checks](docs/DEVICE_CHECKS.md) for installation and
+input-device selection. The Qt camera preview is now optional.
+The legacy `--split` option is accepted but now opens the same single main window.
+Backend logs open on request with **Backend logs** or **Ctrl+Shift+L**.
 
----
+To use a non-default Zoom web domain, set `OPENROOM_ZOOM_WEB_DOMAIN` before launch. Do not set it for ordinary commercial Zoom accounts.
 
-## License
+## Meeting SDK credentials
 
-This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+The native endpoint is built against Zoom Meeting SDK for Linux `7.2.1.5860`. Do not downgrade ARM64 targets to `7.1.5.4434`: that release has a confirmed Zoom SDK defect where `SDKAuth()` can return success without ever delivering the authentication callback.
 
----
+When built with `-DOPENROOM_BACKEND=MEETING`, the **SDK Status** screen accepts a Zoom Meeting SDK Client ID and Client Secret. The Client Secret is stored by QtKeychain in Ubuntu's Secret Service rather than in OpenRoom settings. The Client ID is non-secret and is stored in application settings.
 
-## Project Attribution
+In **Join meeting**, enter the meeting number and optional passcode in their separate fields. OpenRoom generates a one-hour HS256 JWT bound only to the meeting ID, authenticates the native Meeting SDK, and automatically continues the pending join after Zoom returns success. Generated JWTs are held only in memory, are never persisted or logged, and their temporary byte buffer is cleared after Zoom returns the authentication result. `OPENROOM_MEETING_SDK_JWT` remains available as an advanced one-time override.
 
-Developed as part of the **Zoom Fellows** initiative at **Arizona State University (Next Lab)**.
-Special thanks to the open-source Linux media community and the Zoom Developer Platform teams.
+OpenRoom renders remote participant cameras through the native Linux Meeting SDK raw-data interface. Zoom requires the appliance to be the host or co-host, receive local-recording permission from the host, or join with a valid app privilege token before raw frames are delivered. OpenRoom retries when that privilege changes and uses the received frames only for the on-screen gallery; it does not write a recording file.
+
+Storing a Client Secret on an endpoint is appropriate only for a controlled development or dedicated appliance deployment. A production multi-user application should obtain short-lived JWTs from a trusted backend instead.
+
+OpenRoom writes credential-safe runtime diagnostics to `~/.local/state/openroom/openroom.log` in addition to the launching terminal. Authentication logs include JWT claim presence and timing, the synchronous SDK return, the asynchronous Zoom callback, and readable result names; token contents, Client IDs, meeting numbers, passcodes, and secrets are never logged. Follow the log live with:
+
+```bash
+tail -f ~/.local/state/openroom/openroom.log
+```
+
+## Test
+
+```bash
+QT_QPA_PLATFORM=offscreen python3 tests/test_csapi.py
+```
+
+## Pairing
+
+1. Sign the target Zoom Room into its Zoom account.
+2. In the Zoom admin portal, open **Room Management → Zoom Rooms** and retrieve or regenerate the room activation code.
+3. Enter the 16-character code in OpenRoom's **ZRC Pairing** view.
+4. Wait for the verified connected state.
+
+Activation codes expire after 10 days and are required only for the initial controller sign-in. OpenRoom masks the code in logs and does not persist it.
+
+See [zoom_room_linux_plan.md](zoom_room_linux_plan.md) for architecture, SDK lifecycle, delivery phases, and ARM64 acceptance criteria.

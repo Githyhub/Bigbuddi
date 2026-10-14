@@ -5,10 +5,6 @@
 #include <QTimer>
 #include <QVariantList>
 #include <QNetworkInterface>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QNetworkRequest>
-#include <QUrlQuery>
 #ifdef USE_MEETING_SDK_BACKEND
 #include "MeetingSDKAdapter.h"
 using RoomBackendAdapter = MeetingSDKAdapter;
@@ -42,6 +38,7 @@ class RoomEngine : public QObject
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
     Q_PROPERTY(int participantCount READ participantCount NOTIFY participantCountChanged)
     Q_PROPERTY(QVariantList participants READ participants NOTIFY participantsChanged)
+    Q_PROPERTY(QString participantVideoStatus READ participantVideoStatus NOTIFY participantVideoStatusChanged)
     Q_PROPERTY(int speakerVolume READ speakerVolume WRITE setSpeakerVolume NOTIFY speakerVolumeChanged)
     Q_PROPERTY(QString layoutMode READ layoutMode NOTIFY layoutModeChanged)
     Q_PROPERTY(QString zrcStatus READ zrcStatus NOTIFY zrcStatusChanged)
@@ -50,7 +47,6 @@ class RoomEngine : public QObject
     Q_PROPERTY(bool pairingSupported READ pairingSupported CONSTANT)
     Q_PROPERTY(bool meetingSdkCredentialsStored READ meetingSdkCredentialsStored NOTIFY meetingSdkCredentialsChanged)
     Q_PROPERTY(QString meetingSdkCredentialStatus READ meetingSdkCredentialStatus NOTIFY meetingSdkCredentialsChanged)
-    Q_PROPERTY(QString meetingSdkClientId READ meetingSdkClientId NOTIFY meetingSdkCredentialsChanged)
     Q_PROPERTY(bool kioskMode READ kioskMode WRITE setKioskMode NOTIFY kioskModeChanged)
     Q_PROPERTY(bool tvWindowVisible READ tvWindowVisible WRITE setTvWindowVisible NOTIFY tvWindowVisibleChanged)
     Q_PROPERTY(bool monitorWindowVisible READ monitorWindowVisible WRITE setMonitorWindowVisible NOTIFY monitorWindowVisibleChanged)
@@ -60,22 +56,8 @@ class RoomEngine : public QObject
     Q_PROPERTY(QString cameraPreset3 READ cameraPreset3 NOTIFY cameraPresetsChanged)
     Q_PROPERTY(QString backgroundImage READ backgroundImage WRITE setBackgroundImage NOTIFY backgroundImageChanged)
     Q_PROPERTY(bool whiteboardActive READ whiteboardActive NOTIFY whiteboardActiveChanged)
-    Q_PROPERTY(QString jwtToken READ jwtToken WRITE setJwtToken NOTIFY jwtTokenChanged)
-    Q_PROPERTY(bool hasJwtToken READ hasJwtToken NOTIFY jwtTokenChanged)
-    Q_PROPERTY(QString jwtStatus READ jwtStatus NOTIFY jwtStatusChanged)
-    Q_PROPERTY(QString deviceOAuthUserCode READ deviceOAuthUserCode NOTIFY deviceOAuthChanged)
-    Q_PROPERTY(QString deviceOAuthVerificationUri READ deviceOAuthVerificationUri NOTIFY deviceOAuthChanged)
-    Q_PROPERTY(QString deviceOAuthStatus READ deviceOAuthStatus NOTIFY deviceOAuthChanged)
-    Q_PROPERTY(int deviceOAuthExpiresIn READ deviceOAuthExpiresIn NOTIFY deviceOAuthChanged)
-    Q_PROPERTY(bool deviceOAuthActive READ deviceOAuthActive NOTIFY deviceOAuthChanged)
-    Q_PROPERTY(QVariantList logEntries READ logEntries NOTIFY logEntriesChanged)
-    Q_PROPERTY(bool hasBackendError READ hasBackendError NOTIFY hasBackendErrorChanged)
-    Q_PROPERTY(QString lastErrorMessage READ lastErrorMessage NOTIFY lastErrorMessageChanged)
-    Q_PROPERTY(int errorCount READ errorCount NOTIFY errorCountChanged)
-    Q_PROPERTY(bool debugTerminalVisible READ debugTerminalVisible WRITE setDebugTerminalVisible NOTIFY debugTerminalVisibleChanged)
 
 public:
-    static RoomEngine* instance() { return s_instance; }
     explicit RoomEngine(QObject *parent = nullptr);
     ~RoomEngine() override;
 
@@ -98,6 +80,7 @@ public:
     bool recording() const { return m_recording; }
     int participantCount() const { return m_participantCount; }
     QVariantList participants() const { return m_participants; }
+    QString participantVideoStatus() const { return m_participantVideoStatus; }
     int speakerVolume() const { return m_speakerVolume; }
     QString layoutMode() const { return m_layoutMode; }
     QString zrcStatus() const { return m_zrcStatus; }
@@ -120,20 +103,6 @@ public:
     bool whiteboardActive() const { return m_whiteboardActive; }
     bool meetingSdkCredentialsStored() const { return m_meetingSdkCredentialsStored; }
     QString meetingSdkCredentialStatus() const { return m_meetingSdkCredentialStatus; }
-    QString meetingSdkClientId() const;
-    QString jwtToken() const { return m_jwtToken; }
-    bool hasJwtToken() const { return !m_jwtToken.isEmpty(); }
-    QString jwtStatus() const { return m_jwtStatus; }
-    QString deviceOAuthUserCode() const { return m_deviceOAuthUserCode; }
-    QString deviceOAuthVerificationUri() const { return m_deviceOAuthVerificationUri; }
-    QString deviceOAuthStatus() const { return m_deviceOAuthStatus; }
-    int deviceOAuthExpiresIn() const { return m_deviceOAuthExpiresIn; }
-    bool deviceOAuthActive() const { return m_deviceOAuthActive; }
-    QVariantList logEntries() const { return m_logEntries; }
-    bool hasBackendError() const { return m_hasBackendError; }
-    QString lastErrorMessage() const { return m_lastErrorMessage; }
-    int errorCount() const { return m_errorCount; }
-    bool debugTerminalVisible() const { return m_debugTerminalVisible; }
 
     // Property Setters
     void setRoomName(const QString &name);
@@ -144,18 +113,10 @@ public:
     void setMonitorWindowVisible(bool visible);
     void setBackgroundImage(const QString &bg);
     void setVideoProvider(MeetingVideoProvider *provider);
-    void setDebugTerminalVisible(bool visible);
-    void setJwtToken(const QString &jwt);
 
     // QML Invokable Methods
     Q_INVOKABLE bool pairWithActivationCode(const QString &code);
     Q_INVOKABLE bool authenticateMeetingSdk(const QString &jwt);
-    Q_INVOKABLE bool authenticateWithJwt(const QString &jwt);
-    Q_INVOKABLE bool authenticateWithCredentials(const QString &clientId = QString(), const QString &clientSecret = QString());
-    Q_INVOKABLE void clearJwtToken();
-    Q_INVOKABLE void startDeviceOAuth(const QString &clientId = QString());
-    Q_INVOKABLE void cancelDeviceOAuth();
-    Q_INVOKABLE void simulateDeviceOAuthApprove();
     Q_INVOKABLE bool saveMeetingSdkCredentials(const QString &clientId, const QString &clientSecret);
     Q_INVOKABLE bool clearMeetingSdkCredentials();
     Q_INVOKABLE bool unpairRoom();
@@ -178,14 +139,6 @@ public:
     Q_INVOKABLE void saveCameraPreset(int index, const QString &name);
     Q_INVOKABLE void testSpeakerTone();
     Q_INVOKABLE void triggerPTZ(const QString &command);
-    Q_INVOKABLE void toggleDebugTerminal();
-    Q_INVOKABLE void clearLogs();
-    Q_INVOKABLE void addLog(const QString &level, const QString &message);
-    Q_INVOKABLE void dismissError();
-    Q_INVOKABLE void triggerTestError(const QString &message = QString());
-
-public slots:
-    void appendLog(const QString &level, const QString &message);
 
 signals:
     void roomNameChanged();
@@ -204,6 +157,7 @@ signals:
     void recordingChanged();
     void participantCountChanged();
     void participantsChanged();
+    void participantVideoStatusChanged();
     void speakerVolumeChanged();
     void layoutModeChanged();
     void zrcStatusChanged();
@@ -216,15 +170,6 @@ signals:
     void backgroundImageChanged();
     void whiteboardActiveChanged();
     void meetingSdkCredentialsChanged();
-    void jwtTokenChanged();
-    void jwtStatusChanged();
-    void deviceOAuthChanged();
-    void logEntriesChanged();
-    void hasBackendErrorChanged();
-    void lastErrorMessageChanged();
-    void errorCountChanged();
-    void debugTerminalVisibleChanged();
-    void backendErrorOccurred(const QString &level, const QString &message);
 
     // App Level Signals
     void reactionReceived(const QString &emoji);
@@ -241,10 +186,6 @@ private slots:
     void onMeetingStatusChanged(const QString &status, const QString &meetingId, const QString &topic);
     void onAudioStatusChanged(bool isMuted);
     void onVideoStatusChanged(bool isMuted);
-    void onDeviceCodeReply(QNetworkReply *reply);
-    void onDevicePollTimer();
-    void onDevicePollReply(QNetworkReply *reply);
-    void onDeviceCountdown();
 #ifdef USE_MEETING_SDK_BACKEND
     void onMeetingSdkCredentialsStateChanged(bool stored, const QString &message);
     void onParticipantsChanged(const QVariantList &participants);
@@ -253,13 +194,6 @@ private slots:
 
 private:
     QString detectLocalIP() const;
-
-    static RoomEngine *s_instance;
-    QVariantList m_logEntries;
-    bool m_hasBackendError = false;
-    QString m_lastErrorMessage;
-    int m_errorCount = 0;
-    bool m_debugTerminalVisible = false;
 
     QString m_roomName = "ZoomRoom2";
     QString m_sharingKey = "RPUEOO";
@@ -277,6 +211,7 @@ private:
     bool m_recording = false;
     int m_participantCount = 0;
     QVariantList m_participants;
+    QString m_participantVideoStatus;
     int m_speakerVolume = 65;
     QString m_layoutMode = "gallery";
     QString m_zrcStatus = "UNPAIRED";
@@ -292,21 +227,6 @@ private:
     bool m_whiteboardActive = false;
     bool m_meetingSdkCredentialsStored = false;
     QString m_meetingSdkCredentialStatus = QStringLiteral("Checking Ubuntu Keyring…");
-    QString m_jwtToken;
-    QString m_jwtStatus;
-
-    // Device OAuth (RFC 8628)
-    QNetworkAccessManager *m_netManager = nullptr;
-    QString m_deviceOAuthUserCode;
-    QString m_deviceOAuthDeviceCode;
-    QString m_deviceOAuthVerificationUri;
-    QString m_deviceOAuthStatus = QStringLiteral("IDLE");
-    int m_deviceOAuthExpiresIn = 0;
-    int m_deviceOAuthInterval = 5;
-    bool m_deviceOAuthActive = false;
-    QString m_deviceOAuthClientId;
-    QTimer *m_deviceOAuthPollTimer = nullptr;
-    QTimer *m_deviceOAuthCountdownTimer = nullptr;
 
     QTimer *m_durationTimer = nullptr;
     QTimer *m_micTimer = nullptr;

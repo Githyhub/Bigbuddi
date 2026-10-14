@@ -14,6 +14,7 @@
 #include "meeting_service_interface.h"
 #include "meeting_service_components/meeting_audio_interface.h"
 #include "meeting_service_components/meeting_participants_ctrl_interface.h"
+#include "meeting_service_components/meeting_recording_interface.h"
 #include "meeting_service_components/meeting_video_interface.h"
 #include "rawdata/rawdata_renderer_interface.h"
 #include "rawdata/zoom_rawdata_api.h"
@@ -27,6 +28,7 @@ class MeetingSDKAdapter : public QObject
 #ifdef USE_NATIVE_MEETING_SDK
     , public ZOOMSDK::IAuthServiceEvent
     , public ZOOMSDK::IMeetingServiceEvent
+    , public ZOOMSDK::IMeetingRecordingCtrlEvent
 #endif
 {
     Q_OBJECT
@@ -38,16 +40,9 @@ public:
     bool initialize();
     void shutdown();
     bool authenticate(const QString &jwt);
-    bool authenticateWithStoredCredentials(const QString &meetingId = QString());
-    void setDirectJwt(const QString &jwt);
-    QString directJwt() const { return m_directJwt; }
-    QString clientId() const { return m_clientId; }
-    bool isAuthenticated() const { return m_authenticated; }
-    static bool isJwtValidAndNotExpired(const QString &jwt);
     bool saveCredentials(const QString &clientId, const QString &clientSecret);
     bool clearCredentials();
     bool hasStoredCredentials() const;
-
     // Kept API-compatible with ZRCSDKAdapter so RoomEngine can select either
     // supported Zoom integration at configure time.
     bool pairWithActivationCode(const QString &activationCode);
@@ -70,6 +65,7 @@ signals:
     void credentialsStateChanged(bool stored, const QString &message);
     void participantsChanged(const QVariantList &participants);
     void videoFrameReady(quint32 userId, const QImage &frame);
+    void participantVideoStatusChanged(const QString &message);
 
 #ifdef USE_NATIVE_MEETING_SDK
 private:
@@ -93,16 +89,28 @@ private:
                                     unsigned int userId,
                                     bool uplink) override;
 
-    void handleAuthenticationReturn(ZOOMSDK::AuthResult result);
-    void handleMeetingStatusChanged(ZOOMSDK::MeetingStatus status, int result);
+    void onRecordingStatus(ZOOMSDK::RecordingStatus status) override;
+    void onCloudRecordingStatus(ZOOMSDK::RecordingStatus) override {}
+    void onRecordPrivilegeChanged(bool canRecord) override;
+    void onLocalRecordingPrivilegeRequestStatus(ZOOMSDK::RequestLocalRecordingStatus) override {}
+    void onRequestCloudRecordingResponse(ZOOMSDK::RequestStartCloudRecordingStatus) override {}
+    void onLocalRecordingPrivilegeRequested(ZOOMSDK::IRequestLocalRecordingPrivilegeHandler *) override {}
+    void onStartCloudRecordingRequested(ZOOMSDK::IRequestStartCloudRecordingHandler *) override {}
+    void onCloudRecordingStorageFull(time_t) override {}
+    void onEnableAndStartSmartRecordingRequested(ZOOMSDK::IRequestEnableAndStartSmartRecordingHandler *) override {}
+    void onSmartRecordingEnableActionCallback(ZOOMSDK::ISmartRecordingEnableActionHandler *) override {}
+    void onTranscodingStatusChanged(ZOOMSDK::TranscodingStatus, const zchar_t *) override {}
+
     unsigned int selfUserId() const;
     static QString sdkErrorText(ZOOMSDK::SDKError error);
-    static QString meetingStatusText(ZOOMSDK::MeetingStatus status);
     void loadStoredCredentials();
-    QString generateMeetingJwt(const QString &meetingId = QString()) const;
+    QString generateMeetingJwt(const QString &meetingId) const;
     bool submitPendingJoin();
     void refreshParticipants();
     void syncVideoRenderers(const QList<unsigned int> &videoUserIds);
+    bool ensureParticipantVideoStarted();
+    void clearVideoRenderers();
+    void setParticipantVideoStatus(const QString &message);
     void clearMeetingData();
     void publishVideoFrame(unsigned int userId, const QImage &frame);
 
@@ -117,7 +125,9 @@ private:
     ZOOMSDK::IMeetingService *m_meetingService = nullptr;
     QHash<unsigned int, VideoRendererHandle> m_videoRenderers;
     QVariantList m_lastParticipants;
-    bool m_rawDataUnavailableLogged = false;
+    bool m_rawVideoStarted = false;
+    QElapsedTimer m_rawVideoRetryTimer;
+    QString m_participantVideoStatus;
 #endif
 
 private:
@@ -131,14 +141,12 @@ private:
     QString m_meetingTopic;
     QString m_clientId;
     QByteArray m_clientSecret;
-    QString m_directJwt;
     QByteArray m_pendingJwt;
     QElapsedTimer m_authTimer;
     QTimer m_authProgressTimer;
     QTimer m_participantRefreshTimer;
     quint64 m_authAttempt = 0;
     bool m_authSlowWarningLogged = false;
-    bool m_authPending = false;
     bool m_joinAfterAuthentication = false;
     bool m_credentialsLoading = false;
 };

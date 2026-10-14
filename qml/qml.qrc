@@ -2,14 +2,18 @@
     <qresource prefix="/">
         <file>MainTV.qml</file>
         <file>MainController.qml</file>
+        <file>BackendConsole.qml</file>
         <file>components/BrandTheme.qml</file>
+        <file>components/BrandButton.qml</file>
+        <file>components/BrandDialog.qml</file>
         <file>components/qmldir</file>
         <file>components/DialPad.qml</file>
         <file>components/PairingView.qml</file>
         <file>components/SettingsView.qml</file>
+        <file>components/DeviceChecks.qml</file>
+        <file>components/CameraPreview.qml</file>
         <file>components/MeetingControls.qml</file>
         <file>components/ReactionOverlay.qml</file>
-        <file>components/DebugTerminal.qml</file>
         <file>background.jpg</file>
     </qresource>
 </RCC>

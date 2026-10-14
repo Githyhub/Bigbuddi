@@ -3,338 +3,304 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "components"
 
-/**
- * MainController.qml
- *
- * Screen 2: Desk Controller Touchscreen Interface (e.g. Neat Pad / Poly TC8 style).
- *
- * Design Architecture:
- * - Outside meeting: Shows custom wallpaper background, top navigation header with room identity,
- *   navigation tabs (Direct Dial, SDK Status, Settings, Diagnostics), and window controls.
- * - In meeting: Seamlessly switches to the full-screen Neat Pad meeting controls (MeetingControls.qml).
- * - Live Diagnostics & Failure Alerting:
- *   Whenever a backend subsystem fails (Zoom SDK auth, meeting rejection, Crestron CSAPI issue),
- *   an animated notification toast slides in automatically, allowing the operator to view the
- *   exact failure trace with a single tap. The DebugTerminal overlay can also be toggled anytime.
- */
-Rectangle {
+Control {
     id: root
     anchors.fill: parent
-    color: room.inMeeting ? "#FFFFFF" : BrandTheme.midnightBlue
-
-    // Wallpaper Background (only shown when idle / outside meeting)
-    Image {
-        id: bgImage
-        anchors.fill: parent
-        source: room.backgroundImage
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true
-        opacity: 0.85
-        visible: !room.inMeeting
+    background: Item {
+        Image {
+            objectName: "mainWallpaper"
+            anchors.fill: parent
+            source: room.backgroundImage
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+        }
+        Rectangle {
+            anchors.fill: parent
+            color: Qt.rgba(BrandTheme.primary.r, BrandTheme.primary.g, BrandTheme.primary.b, 0.25)
+        }
     }
-
-    Rectangle {
-        anchors.fill: parent
-        color: Qt.rgba(0, 5/255, 61/255, 0.50)
-        visible: !room.inMeeting
-    }
-
+    palette.window: BrandTheme.panelTint
+    palette.windowText: BrandTheme.text
+    palette.base: BrandTheme.fieldTint
+    palette.text: BrandTheme.text
+    palette.button: BrandTheme.fieldTint
+    palette.buttonText: BrandTheme.text
+    palette.highlight: BrandTheme.primary
+    palette.highlightedText: BrandTheme.primaryText
+    palette.light: BrandTheme.background
+    palette.mid: BrandTheme.border
+    palette.dark: BrandTheme.primary
     property string currentTab: "dial"
+    readonly property bool showLobby: !room.inMeeting && currentTab === "dial" && width >= 1050
 
-    // ========================================================================
-    // 1. TOP NAVIGATION HEADER (Only visible outside meeting)
-    // ========================================================================
-    Rectangle {
-        id: header
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: 72
-        color: Qt.rgba(0, 5/255, 61/255, 0.7)
-        border.color: BrandTheme.borderSlate
-        border.width: 1
-        visible: !room.inMeeting
-        z: 10
+    Shortcut { sequence: "Ctrl+Shift+L"; context: Qt.ApplicationShortcut; onActivated: backendConsole.showWindow() }
+    Connections {
+        target: room
+        function onInMeetingChanged() {
+            roomMenu.close()
+            meetingControlsDialog.close()
+            endMeetingDialog.close()
+            if (!room.inMeeting) root.currentTab = "dial"
+        }
+    }
+    BrandDialog {
+        id: endMeetingDialog
+        objectName: "endMeetingDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(420, root.width - 32)
+        height: Math.min(380, root.height - 32)
+        title: "Leave this meeting?"
+        modal: true
+        standardButtons: Dialog.Cancel
+        contentItem: ColumnLayout {
+            spacing: 12
+            Label {
+                Layout.fillWidth: true
+                text: "Leave the call, or end the meeting for everyone if you are the host."
+                wrapMode: Text.WordWrap
+            }
+            BrandButton {
+                objectName: "leaveMeetingButton"
+                Layout.fillWidth: true
+                implicitHeight: 48
+                text: "Leave meeting"
+                onClicked: { room.leaveMeeting(); endMeetingDialog.close() }
+            }
+            BrandButton {
+                objectName: "endMeetingForAllButton"
+                Layout.fillWidth: true
+                implicitHeight: 48
+                text: "End meeting for everyone"
+                onClicked: { room.endMeetingForAll(); endMeetingDialog.close() }
+            }
+        }
+    }
+    BrandDialog {
+        id: meetingControlsDialog
+        objectName: "meetingControlsDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(900, root.width - 32)
+        height: Math.min(800, root.height - 32)
+        title: "Meeting controls"
+        modal: true
+        standardButtons: Dialog.Close
+        onClosed: advancedControls.activeModal = ""
+        contentItem: ScrollView {
+            id: controlsScroll
+            clip: true
+            Item {
+                width: Math.max(680, controlsScroll.availableWidth)
+                height: Math.max(650, controlsScroll.availableHeight)
+                MeetingControls { id: advancedControls; anchors.fill: parent }
+            }
+        }
+    }
+    BrandDialog {
+        id: installDialog
+        objectName: "deviceInstallDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(520, root.width - 32)
+        height: Math.min(500, root.height - 32)
+        modal: true
+        title: "Install camera and microphone support?"
+        standardButtons: Dialog.Yes | Dialog.No
+        onAccepted: deviceDiagnostics.installSupport()
+        contentItem: ScrollView {
+            id: installScroll
+            contentWidth: availableWidth
+            clip: true
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ColumnLayout {
+                width: installScroll.availableWidth
+                spacing: 14
+                Label { Layout.fillWidth: true; text: "Do you want to install the missing support packages? Yes opens a terminal and runs sudo apt-get update, then sudo apt-get install. Enter your Ubuntu password in that terminal (typing is hidden). OpenRoom does not collect or save it."; wrapMode: Text.WordWrap }
+                Label { Layout.fillWidth: true; text: deviceDiagnostics.missingPackages.join("\n"); wrapMode: Text.WrapAnywhere; font.family: "Monospace"; font.pixelSize: 12 }
+                Label { Layout.fillWidth: true; text: "Install Cheese for webcam testing, PulseAudio Volume Control for microphone selection, and local diagnostic utilities. The optional Qt preview module is not required. OpenRoom will not replace your kernel, Jetson BSP, or Meeting SDK. Choosing No changes nothing."; wrapMode: Text.WordWrap }
+                Label { Layout.fillWidth: true; visible: !deviceDiagnostics.canInstall; text: "Installation is unavailable while a meeting/check is active, or without apt, sudo, and Xfce/GNOME Terminal. See Settings for details."; wrapMode: Text.WordWrap }
+            }
+        }
+        onOpened: standardButton(Dialog.Yes).enabled = deviceDiagnostics.canInstall
+    }
+    Connections {
+        target: deviceDiagnostics
+        function onInstallSuggested() { installDialog.open() }
+        function onSupportChanged() {
+            if (installDialog.visible) installDialog.standardButton(Dialog.Yes).enabled = deviceDiagnostics.canInstall
+        }
+    }
 
+    Item {
+        anchors.fill: parent
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 24
-            anchors.rightMargin: 24
-            spacing: 16
-
-            // Room Identity
-            RowLayout {
-                spacing: 12
-                Rectangle {
-                    width: 40
-                    height: 40
-                    radius: 12
-                    color: Qt.rgba(11/255, 92/255, 255/255, 0.15)
-                    border.color: Qt.rgba(11/255, 92/255, 255/255, 0.3)
-                    Text { anchors.centerIn: parent; text: "🖥"; font.pixelSize: 18 }
-                }
-                ColumnLayout {
-                    spacing: 1
-                    Text {
-                        text: room.roomName
-                        color: BrandTheme.textPrimary
-                        font.pixelSize: 16
-                        font.bold: true
-                    }
-                    Text {
-                        text: "Screen 2 • Desk Controller"
-                        color: BrandTheme.zoomBlue
-                        font.pixelSize: 11
-                        font.bold: true
-                    }
-                }
+            spacing: 0
+            layoutDirection: Qt.RightToLeft
+            Item {
+                objectName: "mainStage"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: room.inMeeting || root.showLobby
+                MainTV { anchors.fill: parent; wallpaperVisible: false; minimalChrome: true }
             }
-
-            Item { Layout.fillWidth: true }
-
-            // Navigation Tabs (Direct Dial, Pairing/SDK, Settings, Terminal)
-            Rectangle {
-                visible: !room.inMeeting
-                height: 48
-                radius: 14
-                color: BrandTheme.cardBg
-                border.color: BrandTheme.borderSlate
-                width: tabRow.width + 12
-
-                RowLayout {
-                    id: tabRow
-                    anchors.centerIn: parent
-                    spacing: 6
-
+            Item {
+                Layout.fillWidth: !root.showLobby
+                Layout.preferredWidth: root.showLobby ? 450 : -1
+                Layout.fillHeight: true
+                visible: !room.inMeeting && root.currentTab === "dial"
+                DialPad { objectName: "mainKeypad"; anchors.fill: parent; anchors.bottomMargin: 76 }
+            }
+        }
+        PairingView { anchors.fill: parent; anchors.bottomMargin: 76; visible: !room.inMeeting && root.currentTab === "pair" }
+        SettingsView {
+            anchors.fill: parent
+            anchors.bottomMargin: 76
+            visible: !room.inMeeting && root.currentTab === "settings"
+            onVisibleChanged: { if (visible && !deviceDiagnostics.installing) deviceDiagnostics.refreshSupport() }
+        }
+    }
+    Button {
+        id: settingsGear
+        objectName: "settingsGearButton"
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 20
+        width: 56
+        height: 56
+        z: 10
+        Accessible.name: "Room settings and meeting controls"
+        ToolTip.visible: hovered
+        ToolTip.text: "Settings, meeting controls and backend logs"
+        onClicked: roomMenu.open()
+        contentItem: Canvas {
+            implicitWidth: 32
+            implicitHeight: 32
+            onPaint: {
+                var ctx = getContext("2d")
+                ctx.clearRect(0, 0, width, height)
+                var cx = width / 2
+                var cy = height / 2
+                var radius = Math.min(width, height) * 0.42
+                ctx.beginPath()
+                for (var i = 0; i < 32; ++i) {
+                    var angle = i * Math.PI / 16
+                    var r = (i % 4 === 1 || i % 4 === 2) ? radius : radius * 0.78
+                    var x = cx + Math.cos(angle) * r
+                    var y = cy + Math.sin(angle) * r
+                    if (i === 0) ctx.moveTo(x, y)
+                    else ctx.lineTo(x, y)
+                }
+                ctx.closePath()
+                ctx.moveTo(cx + radius * 0.38, cy)
+                ctx.arc(cx, cy, radius * 0.38, 0, Math.PI * 2, true)
+                ctx.fillStyle = BrandTheme.text.toString()
+                ctx.fill()
+            }
+        }
+        background: Rectangle {
+            radius: 28
+            color: settingsGear.hovered || settingsGear.down ? BrandTheme.hoverTint : BrandTheme.buttonTint
+            border.color: BrandTheme.lineColor
+        }
+    }
+    Shortcut { sequence: "Ctrl+,"; context: Qt.ApplicationShortcut; onActivated: roomMenu.open() }
+    BrandDialog {
+        id: roomMenu
+        objectName: "roomSettingsMenu"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(420, root.width - 32)
+        // A fixed footprint avoids Popup/ScrollView sizing loops on Qt 6.2.
+        height: Math.min(560, root.height - 32)
+        title: "Room settings"
+        modal: true
+        standardButtons: Dialog.Close
+        contentItem: ScrollView {
+            id: roomMenuScroll
+            contentWidth: availableWidth
+            clip: true
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ColumnLayout {
+                id: roomMenuBody
+                width: roomMenuScroll.availableWidth
+                spacing: 12
+                Label {
+                    Layout.fillWidth: true
+                    text: room.roomName + " · " + room.backendMode + " · " + room.zrcStatus
+                    wrapMode: Text.WordWrap
+                }
+                BrandButton {
+                    objectName: "joinScreenButton"
+                    Layout.fillWidth: true
+                    visible: !room.inMeeting
+                    text: "Join meeting"
+                    onClicked: { root.currentTab = "dial"; roomMenu.close() }
+                }
+                BrandButton {
+                    objectName: "sdkScreenButton"
+                    Layout.fillWidth: true
+                    visible: !room.inMeeting
+                    text: room.pairingSupported ? "Room pairing" : "SDK status"
+                    onClicked: { root.currentTab = "pair"; roomMenu.close() }
+                }
+                BrandButton {
+                    objectName: "applianceSettingsButton"
+                    Layout.fillWidth: true
+                    visible: !room.inMeeting
+                    text: "Appliance settings"
+                    onClicked: { root.currentTab = "settings"; roomMenu.close() }
+                }
+                GridLayout {
+                    Layout.fillWidth: true
+                    visible: room.inMeeting
+                    columns: 2
+                    columnSpacing: 8
+                    rowSpacing: 8
                     Repeater {
                         model: [
-                            { id: "dial", label: "📞 Direct Dial" },
-                            { id: "pair", label: room.pairingSupported ? "⚡ ZRC Pairing" : "⚡ SDK Status" },
-                            { id: "settings", label: "⚙️ Settings" },
-                            { id: "terminal", label: "📟 Terminal" + (room.hasBackendError ? " 🔴" : "") }
+                            { name: "mainAudioButton", label: room.audioMuted ? "Unmute" : "Mute", action: "audio" },
+                            { name: "mainVideoButton", label: room.videoMuted ? "Start video" : "Stop video", action: "video" },
+                            { name: "mainShareButton", label: room.screenSharing ? "Stop share" : "Share", action: "share" },
+                            { name: "moreControlsButton", label: "Meeting controls", action: "more" },
+                            { name: "mainEndButton", label: "Leave / end meeting", action: "end" }
                         ]
-
-                        Button {
-                            id: tabBtn
-                            implicitHeight: 38
-                            implicitWidth: 120
+                        BrandButton {
+                            objectName: modelData.name
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            Layout.preferredWidth: 1
                             text: modelData.label
-                            font.bold: true
-                            font.pixelSize: 12
-
-                            contentItem: Text {
-                                text: tabBtn.text
-                                font: tabBtn.font
-                                color: root.currentTab === modelData.id ? "#FFFFFF" : BrandTheme.textSecondary
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
+                            onClicked: {
+                                if (modelData.action === "audio") room.toggleAudio()
+                                else if (modelData.action === "video") room.toggleVideo()
+                                else if (modelData.action === "share") room.toggleScreenShare()
+                                else if (modelData.action === "more") { roomMenu.close(); meetingControlsDialog.open() }
+                                else { roomMenu.close(); endMeetingDialog.open() }
                             }
-
-                            background: Rectangle {
-                                radius: 10
-                                color: root.currentTab === modelData.id ? BrandTheme.zoomBlue : "transparent"
-                            }
-
-                            onClicked: root.currentTab = modelData.id
                         }
                     }
                 }
-            }
-
-            Item { Layout.fillWidth: true }
-
-            // Quick Diagnostics Terminal Header Toggle Button
-            Button {
-                id: termBtn
-                implicitHeight: 38
-                implicitWidth: room.hasBackendError ? 130 : 42
-                text: room.hasBackendError ? "⚠️ " + room.errorCount + " Errors" : ">_"
-                font.bold: true
-                font.pixelSize: room.hasBackendError ? 12 : 14
-
-                contentItem: Text {
-                    text: termBtn.text
-                    font: termBtn.font
-                    color: room.hasBackendError ? "#FF8A80" : BrandTheme.textSecondary
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
-
-                background: Rectangle {
-                    radius: 10
-                    color: room.hasBackendError ? Qt.rgba(255/255, 82/255, 82/255, 0.20) : (termBtn.hovered ? BrandTheme.borderSlate : BrandTheme.darkSlate)
-                    border.color: room.hasBackendError ? "#FF5252" : BrandTheme.borderSlate
-                    border.width: 1
-                }
-
-                onClicked: room.toggleDebugTerminal()
-            }
-
-            // Window Minimize Button
-            Button {
-                id: minBtn
-                text: "—"
-                font.bold: true
-                font.pixelSize: 16
-                contentItem: Text {
-                    text: minBtn.text
-                    font: minBtn.font
-                    color: BrandTheme.textSecondary
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
-                background: Rectangle {
-                    implicitWidth: 36
-                    implicitHeight: 36
-                    radius: 8
-                    color: minBtn.hovered ? BrandTheme.borderSlate : BrandTheme.darkSlate
-                    border.color: BrandTheme.borderSlate
-                }
-                onClicked: room.minimizeWindow("monitor")
-            }
-        }
-    }
-
-    // ========================================================================
-    // 2. MAIN CONTENT STACK
-    // ========================================================================
-    Item {
-        anchors.top: room.inMeeting ? parent.top : header.bottom
-        anchors.bottom: parent.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-
-        // In-Meeting Controller (Full-Screen Neat Pad Controller)
-        MeetingControls {
-            anchors.fill: parent
-            visible: room.inMeeting
-        }
-
-        // Idle Direct Dial View
-        DialPad {
-            anchors.fill: parent
-            visible: !room.inMeeting && root.currentTab === "dial"
-        }
-
-        // Idle Pairing / SDK Status View
-        PairingView {
-            anchors.fill: parent
-            visible: !room.inMeeting && root.currentTab === "pair"
-        }
-
-        // Idle Settings View
-        SettingsView {
-            anchors.fill: parent
-            visible: !room.inMeeting && root.currentTab === "settings"
-        }
-
-        // Dedicated Diagnostics Terminal View (Tab Mode)
-        DebugTerminal {
-            anchors.fill: parent
-            anchors.margins: 20
-            visible: !room.inMeeting && root.currentTab === "terminal"
-        }
-    }
-
-    // ========================================================================
-    // 3. SLIDE-DOWN BACKEND FAILURE TOAST
-    // Automatically notifies user when an SDK or backend error happens
-    // ========================================================================
-    Rectangle {
-        id: errorNotificationToast
-        anchors.top: parent.top
-        anchors.topMargin: (room.hasBackendError && !room.debugTerminalVisible && root.currentTab !== "terminal") ? 16 : -100
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(680, parent.width - 32)
-        height: 52
-        radius: 14
-        color: Qt.rgba(40/255, 10/255, 15/255, 0.95)
-        border.color: "#FF5252"
-        border.width: 1.5
-        z: 90
-        visible: anchors.topMargin > -80
-
-        Behavior on anchors.topMargin {
-            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
-        }
-
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 16
-            anchors.rightMargin: 12
-            spacing: 12
-
-            Text { text: "⚠️"; font.pixelSize: 18 }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 1
-
-                Text {
-                    text: "Backend Warning / Error Detected"
-                    color: "#FF8A80"
-                    font.pixelSize: 12
-                    font.bold: true
-                }
-                Text {
+                BrandButton {
+                    objectName: "audioSetupButton"
                     Layout.fillWidth: true
-                    text: room.lastErrorMessage.length > 0 ? room.lastErrorMessage : "An unexpected issue was logged by the Zoom backend subsystem."
-                    color: "#FFFFFF"
-                    font.pixelSize: 11
-                    elide: Text.ElideRight
-                    maximumLineCount: 1
+                    text: "Audio setup / Volume Control"
+                    enabled: deviceDiagnostics.pavucontrolReady && !deviceDiagnostics.installing
+                    onClicked: { deviceDiagnostics.openAudioSettings(); roomMenu.close() }
                 }
-            }
-
-            // View in Terminal button
-            Button {
-                id: viewLogBtn
-                implicitHeight: 32
-                text: "Open Terminal >_"
-                font.pixelSize: 11
-                font.bold: true
-
-                contentItem: Text {
-                    text: viewLogBtn.text
-                    font: viewLogBtn.font
-                    color: "#FFFFFF"
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
+                BrandButton {
+                    objectName: "logsButton"
+                    Layout.fillWidth: true
+                    text: "Backend logs"
+                    onClicked: { roomMenu.close(); backendConsole.showWindow() }
                 }
-
-                background: Rectangle {
-                    radius: 8
-                    color: "#D32F2F"
+                BrandButton {
+                    Layout.fillWidth: true
+                    text: "Minimize OpenRoom"
+                    onClicked: { roomMenu.close(); room.minimizeWindow("main") }
                 }
-
-                onClicked: room.setDebugTerminalVisible(true)
-            }
-
-            // Dismiss button
-            Button {
-                implicitWidth: 28
-                implicitHeight: 28
-                text: "✕"
-                font.pixelSize: 12
-
-                contentItem: Text {
-                    text: parent.text
-                    color: BrandTheme.textSecondary
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
-
-                background: Rectangle {
-                    radius: 14
-                    color: parent.hovered ? BrandTheme.borderSlate : "transparent"
-                }
-
-                onClicked: room.dismissError()
             }
         }
     }
-
-    // ========================================================================
-    // 4. FLOATING / MODAL DEBUG TERMINAL OVERLAY
-    // Accessible anywhere (even during an active meeting) by toggling terminal
 }

@@ -1,33 +1,5 @@
-/**
- * MeetingSDKAdapter.cpp
- *
- * Welcome to the heart of OpenRoom's Zoom integration!
- *
- * What is this file?
- * This adapter serves as the native C++ bridge between OpenRoom and Zoom's official
- * Linux Meeting SDK (specifically optimized for ARM64 Linux on devices like the NVIDIA Jetson).
- *
- * How it works behind the scenes:
- * 1. Authentication & Security:
- *    Instead of hardcoding API keys, we store the OAuth Client ID and Client Secret
- *    inside Ubuntu Keyring / GNOME Secret Service using QtKeychain. For every meeting,
- *    we generate a short-lived, cryptographically signed HS256 JWT on-device.
- * 2. Raw Video Pipeline:
- *    Zoom's native SDK passes video raw data as YUV420 (I420) buffers. We convert those
- *    buffers into efficient QImage (Format_RGB32) frames and stream them into QML via
- *    the custom QQuickImageProvider (`image://meetingvideo/<userId>`).
- * 3. Thread-Safety:
- *    Zoom SDK callbacks execute on external worker threads spawned by the SDK shared library.
- *    Whenever we update Qt state or notify QML, we ensure signals are dispatched cleanly
- *    across thread boundaries using Qt's event loop (`Qt::QueuedConnection`).
- *
- * If you are debugging:
- * - Check auth failure reasons in authResultText().
- * - Ensure system clock is synchronized (NTP) on the Jetson, as JWT validation rejects
- *   tokens with skewed `iat` or `exp` timestamps.
- */
-
 #include "MeetingSDKAdapter.h"
+#include <atomic>
 
 #include <QDateTime>
 #include <QDebug>
@@ -35,13 +7,10 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QMessageAuthenticationCode>
-#include <QHostInfo>
-#include <QMetaObject>
 #include <QRegularExpression>
 #include <QSet>
 #include <QSettings>
 #include <QTransform>
-#include <QUrl>
 #include <QVariantMap>
 
 #ifdef USE_NATIVE_MEETING_SDK
@@ -260,17 +229,25 @@ public:
 
         QImage frame = convertI420Frame(data);
         if (m_owner && !frame.isNull()) {
+            if (!m_firstFrameReported.exchange(true)) {
+                qInfo() << "[Meeting SDK][Video] First usable participant frame received; size=" << frame.size()
+                        << "; identity redacted. Subsequent frames are not logged.";
+            }
             m_owner->publishVideoFrame(m_userId, frame);
         }
     }
 
-    void onRawDataStatusChanged(RawDataStatus) override {}
+    void onRawDataStatusChanged(RawDataStatus status) override {
+        qInfo() << "[Meeting SDK][Video] Raw data status callback:" << static_cast<int>(status)
+                << "; identity redacted.";
+    }
     void onShareCursorDataReceived(ZoomSDKShareCursorData) override {}
 
 private:
     MeetingSDKAdapter *m_owner = nullptr;
     unsigned int m_userId = 0;
     qint64 m_lastFrameMs = 0;
+    std::atomic_bool m_firstFrameReported {false};
 };
 
 #endif
@@ -326,6 +303,7 @@ bool MeetingSDKAdapter::initialize()
     init.emLanguageID = ZOOMSDK::LANGUAGE_English;
     init.enableLogByDefault = true;
     init.uiLogFileSize = 5;
+    init.rawdataOpts.videoRawdataMemoryMode = ZOOMSDK::ZoomSDKRawDataMemoryModeHeap;
 
     qInfo().noquote() << "[Meeting SDK][Init] Initializing native ARM64 SDK"
                       << "domain=" + QString::fromUtf8(webDomain)
@@ -345,16 +323,7 @@ bool MeetingSDKAdapter::initialize()
         emit sdkInitialized(false);
         return false;
     }
-    error = m_authService->SetEvent(this);
-    if (!succeeded(error)) {
-        qCritical() << "[Meeting SDK] Registering the authentication callback failed:"
-                    << sdkErrorText(error);
-        ZOOMSDK::DestroyAuthService(m_authService);
-        m_authService = nullptr;
-        ZOOMSDK::CleanUPSDK();
-        emit sdkInitialized(false);
-        return false;
-    }
+    m_authService->SetEvent(this);
     qInfo() << "[Meeting SDK][Init] Authentication service created and callback registered.";
 
     error = ZOOMSDK::CreateMeetingService(&m_meetingService);
@@ -370,7 +339,19 @@ bool MeetingSDKAdapter::initialize()
     m_initialized = true;
     qInfo() << "[Meeting SDK][Init] Meeting service created; SDK is ready for authentication.";
     loadStoredCredentials();
-    qInfo() << "[Meeting SDK][Init] Authentication will start from RoomEngine or when a meeting is joined.";
+
+    const QString jwt = QString::fromUtf8(qgetenv("OPENROOM_MEETING_SDK_JWT")).trimmed();
+    if (jwt.isEmpty()) {
+        qWarning() << "[Meeting SDK] OPENROOM_MEETING_SDK_JWT is not set; endpoint will wait for credentials.";
+        emit sdkInitialized(true);
+        return true;
+    }
+
+    if (!authenticate(jwt)) {
+        emit sdkInitialized(false);
+        return false;
+    }
+
     emit sdkInitialized(true);
     return true;
 #endif
@@ -384,11 +365,6 @@ bool MeetingSDKAdapter::authenticate(const QString &jwt)
 #else
     if (!m_initialized || !m_authService) {
         qWarning() << "[Meeting SDK] Authentication rejected: SDK is not initialized.";
-        return false;
-    }
-    if (m_authPending) {
-        qWarning().noquote() << "[Meeting SDK][Auth] Authentication request ignored because attempt"
-                             << m_authAttempt << "is still pending; the active JWT buffer was preserved.";
         return false;
     }
 
@@ -417,9 +393,7 @@ bool MeetingSDKAdapter::authenticate(const QString &jwt)
 
     ZOOMSDK::AuthContext auth;
     auth.jwt_token = m_pendingJwt.constData();
-    m_authenticated = false;
     m_authSlowWarningLogged = false;
-    m_authPending = true;
     m_authTimer.start();
     m_authProgressTimer.start();
     qInfo().noquote() << "[Meeting SDK][Auth] Attempt" << attempt << "calling SDKAuth; waiting for Zoom's callback.";
@@ -431,47 +405,12 @@ bool MeetingSDKAdapter::authenticate(const QString &jwt)
         m_pendingJwt.clear();
         m_authProgressTimer.stop();
         m_authTimer.invalidate();
-        m_authPending = false;
         return false;
     }
     qInfo().noquote() << "[Meeting SDK][Auth] Attempt" << attempt
                       << "SDKAuth accepted the request; authentication is asynchronous.";
     return true;
 #endif
-}
-
-void MeetingSDKAdapter::setDirectJwt(const QString &jwt)
-{
-    m_directJwt = jwt.trimmed();
-}
-
-bool MeetingSDKAdapter::isJwtValidAndNotExpired(const QString &jwt)
-{
-    const QString trimmed = jwt.trimmed();
-    const QStringList parts = trimmed.split(QLatin1Char('.'));
-    if (parts.size() != 3) {
-        return false;
-    }
-
-    QByteArray b64 = parts.at(1).toLatin1();
-    b64.replace('-', '+').replace('_', '/');
-    while (b64.size() % 4 != 0) {
-        b64.append('=');
-    }
-
-    const QJsonObject payload = QJsonDocument::fromJson(QByteArray::fromBase64(b64)).object();
-    if (payload.isEmpty()) {
-        return false;
-    }
-
-    const QString appKey = payload.value(QStringLiteral("appKey")).toString();
-    const qint64 exp = payload.value(QStringLiteral("exp")).toVariant().toLongLong();
-    const qint64 tokenExp = payload.value(QStringLiteral("tokenExp")).toVariant().toLongLong();
-    const qint64 now = QDateTime::currentSecsSinceEpoch();
-    if (appKey.isEmpty() || exp <= now || tokenExp <= now) {
-        return false;
-    }
-    return true;
 }
 
 bool MeetingSDKAdapter::saveCredentials(const QString &clientId, const QString &clientSecret)
@@ -482,9 +421,8 @@ bool MeetingSDKAdapter::saveCredentials(const QString &clientId, const QString &
     return false;
 #else
     const QString normalizedClientId = clientId.trimmed();
-    const QString normalizedClientSecret = clientSecret.trimmed();
     if (normalizedClientId.isEmpty() || normalizedClientId.size() > 512
-        || normalizedClientSecret.isEmpty() || normalizedClientSecret.size() > 2048) {
+        || clientSecret.isEmpty() || clientSecret.size() > 2048) {
         qWarning() << "[Meeting SDK][Credentials] Save rejected: Client ID or Client Secret is empty or too long.";
         emit credentialsStateChanged(hasStoredCredentials(), QStringLiteral("Enter a valid Client ID and Client Secret"));
         return false;
@@ -493,8 +431,8 @@ bool MeetingSDKAdapter::saveCredentials(const QString &clientId, const QString &
     auto *job = new QKeychain::WritePasswordJob(QString::fromLatin1(keychainService), this);
     job->setAutoDelete(false);
     job->setKey(QString::fromLatin1(keychainSecretKey));
-    job->setTextData(normalizedClientSecret);
-    QByteArray secretBytes = normalizedClientSecret.toUtf8();
+    job->setTextData(clientSecret);
+    QByteArray secretBytes = clientSecret.toUtf8();
     connect(job, &QKeychain::Job::finished, this,
             [this, job, normalizedClientId, secretBytes](QKeychain::Job *) mutable {
         if (job->error() != QKeychain::NoError) {
@@ -513,14 +451,6 @@ bool MeetingSDKAdapter::saveCredentials(const QString &clientId, const QString &
             m_clientSecret = secretBytes;
             qInfo() << "[Meeting SDK][Credentials] Client ID and Client Secret stored in Ubuntu Keyring; values are redacted.";
             emit credentialsStateChanged(true, QStringLiteral("Meeting SDK credentials saved securely"));
-            // Re-authenticating an already authenticated SDK while a join is in
-            // progress can disturb the meeting-service state. The credentials
-            // are persisted now and will be used for the next SDK session.
-            if (!m_authenticated && !m_authPending) {
-                authenticateWithStoredCredentials();
-            } else {
-                qInfo() << "[Meeting SDK][Credentials] Existing SDK authentication preserved; skipped redundant SDKAuth.";
-            }
         }
         secretBytes.fill('\0');
         job->deleteLater();
@@ -594,7 +524,7 @@ void MeetingSDKAdapter::loadStoredCredentials()
                 m_clientSecret.fill('\0');
             }
             m_clientId = storedClientId;
-            m_clientSecret = job->textData().trimmed().toUtf8();
+            m_clientSecret = job->textData().toUtf8();
             qInfo() << "[Meeting SDK][Credentials] Loaded stored credentials from Ubuntu Keyring; values are redacted.";
             emit credentialsStateChanged(true, QStringLiteral("Meeting SDK credentials loaded securely"));
         } else if (job->error() == QKeychain::EntryNotFound) {
@@ -611,53 +541,26 @@ void MeetingSDKAdapter::loadStoredCredentials()
     job->start();
 }
 
-bool MeetingSDKAdapter::authenticateWithStoredCredentials(const QString &meetingId)
-{
-    if (!hasStoredCredentials()) {
-        qWarning() << "[Meeting SDK][Auth] Cannot authenticate: no Client ID or Secret stored.";
-        return false;
-    }
-    const QString token = generateMeetingJwt(meetingId);
-    if (token.isEmpty()) {
-        qWarning() << "[Meeting SDK][Auth] Could not generate JWT from stored credentials.";
-        return false;
-    }
-    qInfo() << "[Meeting SDK][Auth] Authenticating SDK using stored Client ID & Client Secret (password)...";
-    return authenticate(token);
-}
-
 QString MeetingSDKAdapter::generateMeetingJwt(const QString &meetingId) const
 {
     if (!hasStoredCredentials()) {
         return {};
     }
 
-    const qint64 now = QDateTime::currentSecsSinceEpoch();
-    // Never manufacture a future timestamp. A fixed lower bound eventually becomes
-    // wrong and causes Zoom to reject an otherwise valid JWT as not-yet-valid.
-    constexpr qint64 minimumSaneEpoch = 1577836800; // 2020-01-01T00:00:00Z
-    if (now < minimumSaneEpoch) {
-        qWarning() << "[Meeting SDK][Auth] System clock is not initialized; refusing to generate a JWT. Enable NTP and retry.";
-        return {};
-    }
-
-    const qint64 issuedAt = now - 30;
+    const qint64 issuedAt = QDateTime::currentSecsSinceEpoch() - 30;
     const qint64 expiresAt = issuedAt + 3600;
     const QJsonObject header {
         { QStringLiteral("alg"), QStringLiteral("HS256") },
         { QStringLiteral("typ"), QStringLiteral("JWT") }
     };
-    QJsonObject payload {
+    const QJsonObject payload {
         { QStringLiteral("appKey"), m_clientId },
+        { QStringLiteral("mn"), meetingId },
+        { QStringLiteral("role"), 0 },
         { QStringLiteral("iat"), issuedAt },
         { QStringLiteral("exp"), expiresAt },
         { QStringLiteral("tokenExp"), expiresAt }
     };
-
-    if (!meetingId.isEmpty()) {
-        payload.insert(QStringLiteral("mn"), meetingId);
-        payload.insert(QStringLiteral("role"), 0);
-    }
 
     const QByteArray encodedHeader = base64Url(QJsonDocument(header).toJson(QJsonDocument::Compact));
     const QByteArray encodedPayload = base64Url(QJsonDocument(payload).toJson(QJsonDocument::Compact));
@@ -666,9 +569,7 @@ QString MeetingSDKAdapter::generateMeetingJwt(const QString &meetingId) const
         signingInput, m_clientSecret, QCryptographicHash::Sha256);
     const QByteArray token = signingInput + '.' + base64Url(signature);
     signature.fill('\0');
-    qInfo().noquote() << "[Meeting SDK][Auth] Generated a one-hour"
-                      << (meetingId.isEmpty() ? "native SDK" : "meeting-bound")
-                      << "JWT in memory; token and claims are redacted.";
+    qInfo() << "[Meeting SDK][Auth] Generated a one-hour meeting-bound JWT in memory; token and claims are redacted.";
     return QString::fromLatin1(token);
 }
 
@@ -682,6 +583,9 @@ void MeetingSDKAdapter::shutdown()
     }
     clearMeetingData();
     if (m_meetingService) {
+        if (auto *recording = m_meetingService->GetMeetingRecordingController()) {
+            recording->SetEvent(nullptr);
+        }
         m_meetingService->SetEvent(nullptr);
         ZOOMSDK::DestroyMeetingService(m_meetingService);
         m_meetingService = nullptr;
@@ -699,7 +603,6 @@ void MeetingSDKAdapter::shutdown()
     m_authProgressTimer.stop();
     m_authTimer.invalidate();
     m_authSlowWarningLogged = false;
-    m_authPending = false;
     if (!m_pendingJwt.isEmpty()) {
         m_pendingJwt.fill('\0');
         m_pendingJwt.clear();
@@ -731,13 +634,15 @@ bool MeetingSDKAdapter::startInstantMeeting()
 
 bool MeetingSDKAdapter::joinMeeting(const QString &meetingId, const QString &passcode)
 {
+    qInfo() << "[Meeting SDK][Join] Requested; initialized=" << m_initialized
+            << "authenticated=" << m_authenticated << "inMeeting=" << m_inMeeting;
 #ifndef USE_NATIVE_MEETING_SDK
     Q_UNUSED(meetingId)
     Q_UNUSED(passcode)
     return false;
 #else
-    if (!m_initialized || !m_meetingService) {
-        qWarning() << "[Meeting SDK] Join rejected: SDK is unavailable.";
+    if (!m_initialized || !m_meetingService || m_inMeeting) {
+        qWarning() << "[Meeting SDK] Join rejected: SDK is unavailable or already in a meeting.";
         return false;
     }
 
@@ -750,71 +655,30 @@ bool MeetingSDKAdapter::joinMeeting(const QString &meetingId, const QString &pas
         return false;
     }
 
-    const ZOOMSDK::MeetingStatus sdkStatus = m_meetingService->GetMeetingStatus();
-    const bool canSubmitJoin = sdkStatus == ZOOMSDK::MEETING_STATUS_IDLE
-        || sdkStatus == ZOOMSDK::MEETING_STATUS_FAILED
-        || sdkStatus == ZOOMSDK::MEETING_STATUS_ENDED;
-    if (!canSubmitJoin) {
-        const bool sameRequest = normalized == m_pendingMeetingId;
-        const QString statusName = meetingStatusText(sdkStatus);
-        if (sameRequest) {
-            qInfo().noquote() << "[Meeting SDK][Join] Duplicate join suppressed; the original request is still"
-                              << statusName << "(status" << static_cast<int>(sdkStatus) << ").";
-            const QString uiState = sdkStatus == ZOOMSDK::MEETING_STATUS_WAITINGFORHOST
-                ? QStringLiteral("WAITING_FOR_HOST")
-                : (sdkStatus == ZOOMSDK::MEETING_STATUS_IN_WAITING_ROOM
-                    ? QStringLiteral("WAITING_ROOM")
-                    : (sdkStatus == ZOOMSDK::MEETING_STATUS_INMEETING
-                        ? QStringLiteral("IN_MEETING")
-                        : QStringLiteral("CONNECTING")));
-            emit meetingStatusChanged(uiState, m_pendingMeetingId, m_meetingTopic);
-            return true;
-        }
-
-        qWarning().noquote() << "[Meeting SDK][Join] A different meeting cannot be joined while the SDK is"
-                             << statusName << "(status" << static_cast<int>(sdkStatus)
-                             << "). Leave or cancel the current attempt first.";
-        return false;
-    }
-
     m_pendingMeetingId = normalized;
     m_pendingPasscode = passcode;
 
     if (!m_authenticated) {
         m_joinAfterAuthentication = true;
-        if (m_authPending) {
+        if (m_authTimer.isValid()) {
             qInfo() << "[Meeting SDK][Join] Authentication is already pending; updated the queued meeting join.";
             emit meetingStatusChanged(QStringLiteral("AUTHENTICATING"), m_pendingMeetingId, {});
             return true;
         }
-
-        QString tokenToUse;
-        const bool validCreds = hasStoredCredentials();
-        const bool validDirectJwt = !m_directJwt.isEmpty() && isJwtValidAndNotExpired(m_directJwt);
-
-        // Always prioritize stored Client ID & Secret credentials
-        if (validCreds) {
-            qInfo() << "[Meeting SDK][Join] Authenticating using stored Client ID & Client Secret credentials.";
-            tokenToUse = generateMeetingJwt(normalized);
-        } else if (validDirectJwt) {
-            qInfo() << "[Meeting SDK][Join] No stored credentials found; falling back to direct JWT.";
-            tokenToUse = m_directJwt;
-        } else if (!m_directJwt.isEmpty()) {
-            qWarning() << "[Meeting SDK][Join] The direct JWT is expired or missing required appKey/exp/tokenExp claims.";
-        }
-
-        if (tokenToUse.isEmpty()) {
+        if (!hasStoredCredentials()) {
             m_joinAfterAuthentication = false;
-            qWarning() << "[Meeting SDK][Join] No valid authentication credentials available. Please save Client ID and Client Secret in Settings.";
-            emit credentialsStateChanged(false, QStringLiteral("Please save Client ID and Client Secret in Settings before joining"));
+            qWarning() << "[Meeting SDK][Join] No stored credentials are available. Save the Client ID and Client Secret in SDK Status first.";
+            emit credentialsStateChanged(false, QStringLiteral("Save Meeting SDK credentials before joining"));
             return false;
         }
 
-        const bool accepted = authenticate(tokenToUse);
+        QString jwt = generateMeetingJwt(m_pendingMeetingId);
+        const bool accepted = !jwt.isEmpty() && authenticate(jwt);
+        jwt.fill(QChar());
         if (!accepted) {
             m_joinAfterAuthentication = false;
             m_pendingPasscode.clear();
-            qWarning() << "[Meeting SDK][Join] Authentication request could not be submitted.";
+            qWarning() << "[Meeting SDK][Join] Generated JWT could not be submitted for authentication.";
             return false;
         }
         qInfo() << "[Meeting SDK][Join] Meeting join queued until SDK authentication succeeds.";
@@ -837,16 +701,6 @@ bool MeetingSDKAdapter::submitPendingJoin()
         return false;
     }
 
-    const ZOOMSDK::MeetingStatus sdkStatus = m_meetingService->GetMeetingStatus();
-    if (sdkStatus != ZOOMSDK::MEETING_STATUS_IDLE
-        && sdkStatus != ZOOMSDK::MEETING_STATUS_FAILED
-        && sdkStatus != ZOOMSDK::MEETING_STATUS_ENDED) {
-        qWarning().noquote() << "[Meeting SDK][Join] Pending join was not resubmitted because the SDK is already"
-                             << meetingStatusText(sdkStatus) << "(status"
-                             << static_cast<int>(sdkStatus) << ").";
-        return false;
-    }
-
     const QByteArray displayName = qEnvironmentVariable("OPENROOM_DISPLAY_NAME", "OpenRoom").toUtf8();
     const QByteArray passcodeUtf8 = m_pendingPasscode.toUtf8();
 
@@ -860,11 +714,10 @@ bool MeetingSDKAdapter::submitPendingJoin()
     anonymous.isAudioOff = m_audioMuted;
 
     const ZOOMSDK::SDKError error = m_meetingService->Join(join);
+    qInfo().noquote() << "[Meeting SDK][Join] Join() immediate return:" << sdkErrorText(error)
+                      << "[code" << static_cast<int>(error) << "]";
     if (!succeeded(error)) {
-        const ZOOMSDK::MeetingStatus failureStatus = m_meetingService->GetMeetingStatus();
-        qWarning().noquote() << "[Meeting SDK][Join] Join failed:" << sdkErrorText(error)
-                             << "current meeting status=" << meetingStatusText(failureStatus)
-                             << "[" << static_cast<int>(failureStatus) << "]";
+        qWarning() << "[Meeting SDK][Join] Join failed:" << sdkErrorText(error);
         m_pendingPasscode.clear();
         return false;
     }
@@ -925,6 +778,10 @@ void MeetingSDKAdapter::refreshParticipants()
 
     syncVideoRenderers(videoUserIds);
     if (participants != m_lastParticipants) {
+        if (participants.size() != m_lastParticipants.size()) {
+            qInfo() << "[Meeting SDK][Participants] Visible participant count=" << participants.size()
+                    << "active video feeds=" << m_videoRenderers.size();
+        }
         m_lastParticipants = participants;
         emit participantsChanged(m_lastParticipants);
     }
@@ -943,6 +800,7 @@ void MeetingSDKAdapter::syncVideoRenderers(const QList<unsigned int> &videoUserI
             continue;
         }
         VideoRendererHandle handle = m_videoRenderers.take(userId);
+        qInfo() << "[Meeting SDK][Video] Removing inactive participant video subscription; identity redacted.";
         if (handle.renderer) {
             handle.renderer->unSubscribe();
             ZOOMSDK::destroyRenderer(handle.renderer);
@@ -953,11 +811,7 @@ void MeetingSDKAdapter::syncVideoRenderers(const QList<unsigned int> &videoUserI
     if (desired.isEmpty()) {
         return;
     }
-    if (!ZOOMSDK::HasRawdataLicense()) {
-        if (!m_rawDataUnavailableLogged) {
-            m_rawDataUnavailableLogged = true;
-            qWarning() << "[Meeting SDK][Video] Raw video is unavailable for this SDK app/account. Participant names will still be displayed.";
-        }
+    if (!ensureParticipantVideoStarted()) {
         return;
     }
 
@@ -996,9 +850,63 @@ void MeetingSDKAdapter::syncVideoRenderers(const QList<unsigned int> &videoUserI
     }
 }
 
-void MeetingSDKAdapter::clearMeetingData()
+void MeetingSDKAdapter::setParticipantVideoStatus(const QString &message)
 {
-    m_participantRefreshTimer.stop();
+    if (m_participantVideoStatus == message) {
+        return;
+    }
+    m_participantVideoStatus = message;
+    if (!message.isEmpty()) {
+        qWarning().noquote() << "[Meeting SDK][Video]" << message;
+    }
+    emit participantVideoStatusChanged(message);
+}
+
+bool MeetingSDKAdapter::ensureParticipantVideoStarted()
+{
+    if (m_rawVideoStarted) {
+        return true;
+    }
+    if (!m_inMeeting || !m_meetingService) {
+        return false;
+    }
+    // Retry after a host grants permission, without repeatedly starting a
+    // recording session or spamming the log while permission is denied.
+    if (m_rawVideoRetryTimer.isValid() && m_rawVideoRetryTimer.elapsed() < 5000) {
+        return false;
+    }
+    m_rawVideoRetryTimer.start();
+    auto *recording = m_meetingService->GetMeetingRecordingController();
+    if (!recording) {
+        setParticipantVideoStatus(QStringLiteral("Participant video is waiting for Zoom's recording controller."));
+        return false;
+    }
+    const auto permission = recording->CanStartRawRecording();
+    if (!succeeded(permission)) {
+        const QString detail = permission == ZOOMSDK::SDKERR_NO_PERMISSION
+            ? QStringLiteral("Ask the host to allow OpenRoom to record to computer so this Linux screen can display participant video.")
+            : QStringLiteral("Zoom raw video is not ready: %1 (code %2).")
+                .arg(sdkErrorText(permission)).arg(static_cast<int>(permission));
+        setParticipantVideoStatus(detail);
+        return false;
+    }
+    // Linux delivers remote camera frames through this API. Frames are used
+    // only by the image provider; this app does not write a recording file.
+    // Use the permission/start results, not HasRawdataLicense(), as the gate.
+    const auto result = recording->StartRawRecording();
+    if (!succeeded(result)) {
+        setParticipantVideoStatus(QStringLiteral("Could not start participant video: %1 (code %2).")
+            .arg(sdkErrorText(result)).arg(static_cast<int>(result)));
+        return false;
+    }
+    m_rawVideoStarted = true;
+    setParticipantVideoStatus({});
+    qInfo() << "[Meeting SDK][Video] Raw video receiving session started for on-screen display.";
+    return true;
+}
+
+void MeetingSDKAdapter::clearVideoRenderers()
+{
     const QList<unsigned int> current = m_videoRenderers.keys();
     for (unsigned int userId : current) {
         VideoRendererHandle handle = m_videoRenderers.take(userId);
@@ -1008,7 +916,21 @@ void MeetingSDKAdapter::clearMeetingData()
         }
         delete handle.delegate;
     }
-    m_rawDataUnavailableLogged = false;
+}
+
+void MeetingSDKAdapter::clearMeetingData()
+{
+    qInfo() << "[Meeting SDK][Meeting] Clearing participant/video state; active renderers=" << m_videoRenderers.size();
+    m_participantRefreshTimer.stop();
+    clearVideoRenderers();
+    if (m_rawVideoStarted && m_inMeeting && m_meetingService) {
+        if (auto *recording = m_meetingService->GetMeetingRecordingController()) {
+            recording->StopRawRecording();
+        }
+    }
+    m_rawVideoStarted = false;
+    m_rawVideoRetryTimer.invalidate();
+    setParticipantVideoStatus({});
     if (!m_lastParticipants.isEmpty()) {
         m_lastParticipants.clear();
         emit participantsChanged(QVariantList{});
@@ -1025,28 +947,8 @@ void MeetingSDKAdapter::publishVideoFrame(unsigned int userId, const QImage &fra
 bool MeetingSDKAdapter::leaveMeeting()
 {
 #ifdef USE_NATIVE_MEETING_SDK
-    if (!m_meetingService) {
-        return false;
-    }
-    const ZOOMSDK::MeetingStatus status = m_meetingService->GetMeetingStatus();
-    if (status == ZOOMSDK::MEETING_STATUS_IDLE
-        || status == ZOOMSDK::MEETING_STATUS_FAILED
-        || status == ZOOMSDK::MEETING_STATUS_ENDED
-        || status == ZOOMSDK::MEETING_STATUS_UNKNOWN) {
-        qInfo().noquote() << "[Meeting SDK][Leave] Nothing to leave; SDK status is"
-                          << meetingStatusText(status) << "[" << static_cast<int>(status) << "].";
-        return false;
-    }
-    const ZOOMSDK::SDKError error = m_meetingService->Leave(ZOOMSDK::LEAVE_MEETING);
-    if (!succeeded(error)) {
-        qWarning().noquote() << "[Meeting SDK][Leave] Leave/cancel failed:"
-                             << sdkErrorText(error) << "while SDK status was"
-                             << meetingStatusText(status) << "[" << static_cast<int>(status) << "].";
-        return false;
-    }
-    qInfo().noquote() << "[Meeting SDK][Leave] Leave/cancel accepted while SDK status was"
-                      << meetingStatusText(status) << "[" << static_cast<int>(status) << "].";
-    return true;
+    return m_meetingService && m_inMeeting
+        && succeeded(m_meetingService->Leave(ZOOMSDK::LEAVE_MEETING));
 #else
     return false;
 #endif
@@ -1115,26 +1017,7 @@ bool MeetingSDKAdapter::setVideoMute(bool mute)
 
 void MeetingSDKAdapter::onAuthenticationReturn(ZOOMSDK::AuthResult result)
 {
-    // Zoom invokes this callback from an SDK-managed thread. Keep SDK-local
-    // diagnostics here, then move all QObject/timer/UI state onto the Qt thread.
-    if (result != ZOOMSDK::AUTHRET_SUCCESS) {
-        const auto *lastError = ZOOMSDK::GetZoomLastError();
-        if (lastError) {
-            qWarning().noquote() << "[Meeting SDK][Auth] Zoom Last Error: type="
-                                 << static_cast<int>(lastError->GetErrorType())
-                                 << "code=" << static_cast<quint64>(lastError->GetErrorCode())
-                                 << "desc=" << fromZoomString(lastError->GetErrorDescription());
-        }
-    }
-    QMetaObject::invokeMethod(this, [this, result]() {
-        handleAuthenticationReturn(result);
-    }, Qt::QueuedConnection);
-}
-
-void MeetingSDKAdapter::handleAuthenticationReturn(ZOOMSDK::AuthResult result)
-{
     m_authenticated = result == ZOOMSDK::AUTHRET_SUCCESS;
-    m_authPending = false;
     const qint64 elapsedMs = m_authTimer.isValid() ? m_authTimer.elapsed() : -1;
     m_authProgressTimer.stop();
     m_authTimer.invalidate();
@@ -1149,30 +1032,12 @@ void MeetingSDKAdapter::handleAuthenticationReturn(ZOOMSDK::AuthResult result)
                       << "[code" << static_cast<int>(result) << "]";
     qInfo() << "[Meeting SDK][Auth] JWT memory buffer cleared after callback.";
     emit connectionStateChanged(m_authenticated ? 1 : 2);
-    const QString failReason = QStringLiteral("%1 [code %2]")
-        .arg(authResultText(result)).arg(static_cast<int>(result));
     emit pairResult(m_authenticated,
                     m_authenticated ? QStringLiteral("Meeting SDK Endpoint") : QString(),
                     m_authenticated ? QStringLiteral("Meeting SDK authenticated")
-                                    : QStringLiteral("Meeting SDK authentication failed: %1").arg(failReason));
-
-    if (result == ZOOMSDK::AUTHRET_UNKNOWN || result == ZOOMSDK::AUTHRET_NETWORKISSUE) {
-        const QString domain = qEnvironmentVariable("OPENROOM_ZOOM_WEB_DOMAIN", "https://zoom.us");
-        const QString host = QUrl(domain).host().isEmpty() ? QStringLiteral("zoom.us") : QUrl(domain).host();
-        QHostInfo::lookupHost(host, this, [this, host](const QHostInfo &info) {
-            if (info.error() != QHostInfo::NoError || info.addresses().isEmpty()) {
-                const QString message = QStringLiteral(
-                    "Zoom authentication failed because DNS cannot resolve %1: %2")
-                    .arg(host, info.errorString());
-                qWarning().noquote() << "[Meeting SDK][Auth][Network]" << message;
-                emit pairResult(false, {}, message);
-            } else {
-                qInfo().noquote() << "[Meeting SDK][Auth][Network] DNS resolved"
-                                  << host << "to" << info.addresses().first().toString()
-                                  << "; verify the Meeting SDK app credentials and outbound HTTPS access.";
-            }
-        });
-    }
+                                    : QStringLiteral("Meeting SDK authentication failed: %1 [code %2]")
+                                          .arg(authResultText(result))
+                                          .arg(static_cast<int>(result)));
 
     if (m_joinAfterAuthentication) {
         m_joinAfterAuthentication = false;
@@ -1195,17 +1060,8 @@ void MeetingSDKAdapter::onZoomAuthIdentityExpired() { qWarning() << "[Meeting SD
 
 void MeetingSDKAdapter::onMeetingStatusChanged(ZOOMSDK::MeetingStatus status, int result)
 {
-    // Meeting callbacks are delivered by an SDK-managed thread. Return from
-    // that callback before touching QObject state, timers, renderers, or QML.
-    QMetaObject::invokeMethod(this, [this, status, result]() {
-        handleMeetingStatusChanged(status, result);
-    }, Qt::QueuedConnection);
-}
-
-void MeetingSDKAdapter::handleMeetingStatusChanged(ZOOMSDK::MeetingStatus status, int result)
-{
-    qInfo().noquote() << "[Meeting SDK][Status]" << meetingStatusText(status)
-                      << "[" << static_cast<int>(status) << "] result=" << result;
+    qInfo() << "[Meeting SDK][Meeting] Status callback: status=" << static_cast<int>(status)
+            << "result=" << result;
     QString state = QStringLiteral("IDLE");
     if (status == ZOOMSDK::MEETING_STATUS_CONNECTING || status == ZOOMSDK::MEETING_STATUS_RECONNECTING) {
         state = QStringLiteral("CONNECTING");
@@ -1216,6 +1072,13 @@ void MeetingSDKAdapter::handleMeetingStatusChanged(ZOOMSDK::MeetingStatus status
     } else if (status == ZOOMSDK::MEETING_STATUS_INMEETING) {
         state = QStringLiteral("IN_MEETING");
         m_inMeeting = true;
+        if (auto *recording = m_meetingService->GetMeetingRecordingController()) {
+            const auto eventResult = recording->SetEvent(this);
+            if (!succeeded(eventResult)) {
+                qWarning() << "[Meeting SDK][Video] Could not register video permission callbacks:"
+                           << sdkErrorText(eventResult);
+            }
+        }
         if (auto *info = m_meetingService->GetMeetingInfo()) {
             m_pendingMeetingId = QString::number(info->GetMeetingNumber());
             m_meetingTopic = fromZoomString(info->GetMeetingTopic());
@@ -1234,8 +1097,7 @@ void MeetingSDKAdapter::handleMeetingStatusChanged(ZOOMSDK::MeetingStatus status
         qWarning() << "[Meeting SDK] Meeting failed with code" << result;
         clearMeetingData();
     } else if (status == ZOOMSDK::MEETING_STATUS_ENDED || status == ZOOMSDK::MEETING_STATUS_IDLE) {
-        state = status == ZOOMSDK::MEETING_STATUS_IDLE
-            ? QStringLiteral("IDLE") : QStringLiteral("ENDED");
+        state = QStringLiteral("ENDED");
         m_inMeeting = false;
         clearMeetingData();
     } else if (status == ZOOMSDK::MEETING_STATUS_DISCONNECTING) {
@@ -1243,6 +1105,7 @@ void MeetingSDKAdapter::handleMeetingStatusChanged(ZOOMSDK::MeetingStatus status
     }
 
     emit meetingStatusChanged(state, m_pendingMeetingId, m_meetingTopic);
+    qInfo().noquote() << "[Meeting SDK][Meeting] Mapped state:" << state << "result=" << result;
     if (!m_inMeeting && (status == ZOOMSDK::MEETING_STATUS_ENDED || status == ZOOMSDK::MEETING_STATUS_FAILED)) {
         m_pendingPasscode.clear();
         m_pendingMeetingId.clear();
@@ -1251,6 +1114,38 @@ void MeetingSDKAdapter::handleMeetingStatusChanged(ZOOMSDK::MeetingStatus status
 }
 
 void MeetingSDKAdapter::onMeetingStatisticsWarningNotification(ZOOMSDK::StatisticsWarningType) {}
+
+void MeetingSDKAdapter::onRecordPrivilegeChanged(bool canRecord)
+{
+    QTimer::singleShot(0, this, [this, canRecord]() {
+        if (!m_inMeeting) {
+            return;
+        }
+        if (!canRecord) {
+            clearVideoRenderers();
+            m_rawVideoStarted = false;
+            setParticipantVideoStatus(QStringLiteral("Participant video permission was removed. Ask the host to allow OpenRoom to record to computer."));
+        }
+        m_rawVideoRetryTimer.invalidate();
+        refreshParticipants();
+    });
+}
+
+void MeetingSDKAdapter::onRecordingStatus(ZOOMSDK::RecordingStatus status)
+{
+    if (status != ZOOMSDK::Recording_Stop && status != ZOOMSDK::Recording_Fail) {
+        return;
+    }
+    QTimer::singleShot(0, this, [this]() {
+        if (!m_inMeeting) {
+            return;
+        }
+        clearVideoRenderers();
+        m_rawVideoStarted = false;
+        m_rawVideoRetryTimer.start();
+        setParticipantVideoStatus(QStringLiteral("Zoom stopped the participant video receiving session; waiting to restart."));
+    });
+}
 
 void MeetingSDKAdapter::onMeetingParameterNotification(const ZOOMSDK::MeetingParameter *parameter)
 {
@@ -1288,31 +1183,6 @@ unsigned int MeetingSDKAdapter::selfUserId() const
     auto *participants = m_meetingService->GetMeetingParticipantsController();
     auto *self = participants ? participants->GetMySelfUser() : nullptr;
     return self ? self->GetUserID() : 0;
-}
-
-QString MeetingSDKAdapter::meetingStatusText(ZOOMSDK::MeetingStatus status)
-{
-    switch (status) {
-    case ZOOMSDK::MEETING_STATUS_IDLE: return QStringLiteral("idle");
-    case ZOOMSDK::MEETING_STATUS_CONNECTING: return QStringLiteral("connecting");
-    case ZOOMSDK::MEETING_STATUS_WAITINGFORHOST: return QStringLiteral("waiting for host");
-    case ZOOMSDK::MEETING_STATUS_INMEETING: return QStringLiteral("in meeting");
-    case ZOOMSDK::MEETING_STATUS_DISCONNECTING: return QStringLiteral("disconnecting");
-    case ZOOMSDK::MEETING_STATUS_RECONNECTING: return QStringLiteral("reconnecting");
-    case ZOOMSDK::MEETING_STATUS_FAILED: return QStringLiteral("failed");
-    case ZOOMSDK::MEETING_STATUS_ENDED: return QStringLiteral("ended");
-    case ZOOMSDK::MEETING_STATUS_UNKNOWN: return QStringLiteral("unknown");
-    case ZOOMSDK::MEETING_STATUS_LOCKED: return QStringLiteral("locked");
-    case ZOOMSDK::MEETING_STATUS_UNLOCKED: return QStringLiteral("unlocked");
-    case ZOOMSDK::MEETING_STATUS_IN_WAITING_ROOM: return QStringLiteral("in waiting room");
-    case ZOOMSDK::MEETING_STATUS_WEBINAR_PROMOTE: return QStringLiteral("webinar promote");
-    case ZOOMSDK::MEETING_STATUS_WEBINAR_DEPROMOTE: return QStringLiteral("webinar depromote");
-    case ZOOMSDK::MEETING_STATUS_JOIN_BREAKOUT_ROOM: return QStringLiteral("join breakout room");
-    case ZOOMSDK::MEETING_STATUS_LEAVE_BREAKOUT_ROOM: return QStringLiteral("leave breakout room");
-    case ZOOMSDK::MEETING_STATUS_JOIN_BACKSTAGE: return QStringLiteral("join backstage");
-    case ZOOMSDK::MEETING_STATUS_LEAVE_BACKSTAGE: return QStringLiteral("leave backstage");
-    }
-    return QStringLiteral("unrecognized");
 }
 
 QString MeetingSDKAdapter::sdkErrorText(ZOOMSDK::SDKError error)

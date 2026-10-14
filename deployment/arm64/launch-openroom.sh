@@ -4,12 +4,7 @@ set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SDK_ROOT="$PROJECT_ROOT/third_party/zoom-meeting-sdk"
-BINARY=""
-if [ -x "$PROJECT_ROOT/build-arm64/openroom_native" ]; then
-    BINARY="$PROJECT_ROOT/build-arm64/openroom_native"
-elif [ -x "$PROJECT_ROOT/build/openroom_native" ]; then
-    BINARY="$PROJECT_ROOT/build/openroom_native"
-fi
+BINARY="$PROJECT_ROOT/build-arm64/openroom_native"
 
 prepend_library_path() {
     local directory="$1"

@@ -6,435 +6,104 @@ import "components"
 Rectangle {
     id: root
     anchors.fill: parent
-    color: "#0B101B"
-
-    // Wallpaper Background (Gradient Strides.jpg)
+    color: "transparent"
+    property bool wallpaperVisible: true
+    property bool minimalChrome: false
     Image {
-        id: bgImage
         anchors.fill: parent
         source: room.backgroundImage
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
-        opacity: 0.95
+        visible: root.wallpaperVisible
     }
-
-    // Subtle dark gradient vignette
     Rectangle {
         anchors.fill: parent
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.25) }
-            GradientStop { position: 0.5; color: Qt.rgba(0, 0, 0, 0.10) }
-            GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.40) }
-        }
+        color: Qt.rgba(BrandTheme.primary.r, BrandTheme.primary.g, BrandTheme.primary.b, 0.25)
+        visible: root.wallpaperVisible
     }
-
-    Timer {
-        id: clockTimer
-        interval: 1000
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: {
-            var now = new Date()
-            timeLabel.text = Qt.formatTime(now, "h:mm")
-            dateLabel.text = Qt.formatDate(now, "ddd, MMM d").toUpperCase()
-        }
-    }
-
-    // ==========================================
-    // 1. TOP HEADER (Lobby: Room Name & Sharing Key)
-    // ==========================================
-    Item {
-        id: topHeader
+    property date now: new Date()
+    Timer { interval: 1000; running: !room.inMeeting; repeat: true; onTriggered: root.now = new Date() }
+    RowLayout {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        height: 80
-        visible: !room.inMeeting
-
-        // Room Name (Top Left - exactly matching Image 1: ZoomRoom2)
-        Text {
-            anchors.left: parent.left
-            anchors.leftMargin: 40
-            anchors.verticalCenter: parent.verticalCenter
-            text: room.roomName
-            color: "#FFFFFF"
-            font.pixelSize: 26
-            font.bold: true
-            font.family: "Segoe UI, -apple-system, Roboto, Helvetica, sans-serif"
-            style: Text.Raised
-            styleColor: Qt.rgba(0, 0, 0, 0.35)
-        }
-
-        // Sharing Key (Top Right - exactly matching Image 1: Sharing Key RPUEOO)
-        Row {
-            anchors.right: parent.right
-            anchors.rightMargin: 40
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 16
-
-            // Subtle diagnostic badge if backend error occurs
-            Rectangle {
-                visible: room.hasBackendError
-                height: 32
-                radius: 8
-                width: errorTvRow.width + 16
-                color: Qt.rgba(255/255, 82/255, 82/255, 0.25)
-                border.color: "#FF5252"
-                border.width: 1
-
-                RowLayout {
-                    id: errorTvRow
-                    anchors.centerIn: parent
-                    spacing: 6
-                    Text { text: "⚠️"; font.pixelSize: 14 }
-                    Text {
-                        text: "Backend Issue (F12 / Tap for Log)"
-                        color: "#FF8A80"
-                        font.pixelSize: 12
-                        font.bold: true
-                    }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: room.toggleDebugTerminal()
-                }
-            }
-
-            Row {
-                spacing: 8
-                Text {
-                    text: "Sharing Key"
-                    color: Qt.rgba(1, 1, 1, 0.75)
-                    font.pixelSize: 22
-                    font.family: "Segoe UI, -apple-system, Roboto, Helvetica, sans-serif"
-                }
-
-                Text {
-                    text: room.sharingKey
-                    color: "#FFFFFF"
-                    font.pixelSize: 22
-                    font.bold: true
-                    font.family: "Segoe UI, -apple-system, Roboto, Helvetica, sans-serif"
-                }
-            }
-        }
+        anchors.margins: 24
+        visible: !room.inMeeting && !root.minimalChrome
+        Text { Layout.fillWidth: true; text: room.roomName; color: BrandTheme.text; font.pixelSize: 22; font.bold: true; elide: Text.ElideRight }
+        Text { text: "OPENROOM"; color: BrandTheme.textSecondary; font.pixelSize: 12; font.letterSpacing: 2 }
     }
 
-    // ==========================================
-    // 2. CENTER FLOATING LOBBY CARD
-    // ==========================================
+    // Transparent lobby over the wallpaper; no fake events or meeting IDs.
     Rectangle {
         id: lobbyCard
-        anchors.centerIn: parent
-        width: 860
-        height: 330
-        radius: 20
-        clip: true
-        color: Qt.rgba(13/255, 23/255, 42/255, 0.78)
-        border.color: Qt.rgba(1, 1, 1, 0.14)
-        border.width: 1
+        objectName: "lobbyCard"
         visible: !room.inMeeting
-
-        // Drop shadow backing
-        Rectangle {
-            anchors.fill: parent
-            radius: 20
-            color: Qt.rgba(0, 0, 0, 0.35)
-            z: -1
-        }
-
+        anchors.centerIn: parent
+        width: Math.min(900, parent.width - 48)
+        height: root.width >= 700 ? 330 : 430
+        radius: 24
+        color: BrandTheme.panelTint
+        border.color: BrandTheme.lineColor
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: 28
-            spacing: 20
-
-            // Top Header: Live Time, Date, and Room Availability Badge
+            spacing: 12
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 16
-
-                RowLayout {
-                    spacing: 16
-                    Text {
-                        id: timeLabel
-                        text: "10:19"
-                        color: "#FFFFFF"
-                        font.pixelSize: 52
-                        font.bold: true
-                        font.family: "Segoe UI, -apple-system, Roboto, sans-serif"
-                    }
-
-                    ColumnLayout {
-                        spacing: 2
-                        Text {
-                            id: dateLabel
-                            text: "TUE, JUL 25"
-                            color: "#94A3B8"
-                            font.pixelSize: 14
-                            font.bold: true
-                            font.family: "Segoe UI, -apple-system, Roboto, sans-serif"
-                        }
-                        Text {
-                            text: room.roomName
-                            color: BrandTheme.zoomBlue
-                            font.pixelSize: 12
-                            font.bold: true
-                        }
-                    }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Text { text: Qt.formatTime(root.now, "h:mm"); color: BrandTheme.text; font.pixelSize: 56; font.bold: true }
+                    Text { text: Qt.formatDate(root.now, "dddd, MMMM d"); color: BrandTheme.textSecondary; font.pixelSize: 14 }
                 }
-
-                Item { Layout.fillWidth: true }
-
-                // Available Room Status Badge
                 Rectangle {
-                    height: 36
-                    radius: 18
-                    color: Qt.rgba(0, 196/255, 140/255, 0.15)
-                    border.color: BrandTheme.emeraldGreen
-                    border.width: 1
-                    implicitWidth: statusContentRow.width + 24
-
-                    RowLayout {
-                        id: statusContentRow
-                        anchors.centerIn: parent
-                        spacing: 8
-                        Rectangle {
-                            width: 8
-                            height: 8
-                            radius: 4
-                            color: BrandTheme.emeraldGreen
-                        }
-                        Text {
-                            text: "Room Available"
-                            color: BrandTheme.emeraldGreen
-                            font.pixelSize: 12
-                            font.bold: true
-                        }
-                    }
+                    implicitWidth: statusText.implicitWidth + 24
+                    height: 30; radius: 15; color: BrandTheme.darkSlate
+                    Text { id: statusText; anchors.centerIn: parent; text: room.zrcStatus; color: room.zrcStatus === "ERROR" ? BrandTheme.coralPink : BrandTheme.textSecondary; font.pixelSize: 11; font.bold: true }
                 }
             }
-
-            // Divider Line
-            Rectangle {
-                Layout.fillWidth: true
-                height: 1
-                color: Qt.rgba(1, 1, 1, 0.10)
-            }
-
-            // Bottom Actions Grid (3 Core Actions: Start Meeting, Join Meeting, Share Screen)
-            RowLayout {
+            Text { Layout.fillWidth: true; text: "Your next meeting starts here."; color: BrandTheme.text; font.pixelSize: 21; font.bold: true; wrapMode: Text.WordWrap }
+            Rectangle { Layout.fillWidth: true; height: 1; color: BrandTheme.borderSlate }
+            GridLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                spacing: 20
-
-                // Action 1: Start Instant Meeting
-                Rectangle {
-                    id: startCard
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    radius: 14
-                    color: startMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
-                    border.color: startMouse.containsMouse ? BrandTheme.zoomBlue : Qt.rgba(1, 1, 1, 0.12)
-                    border.width: startMouse.containsMouse ? 2 : 1
-
-                    Behavior on color { ColorAnimation { duration: 150 } }
-
-                    MouseArea {
-                        id: startMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: room.startInstantMeeting()
-                    }
-
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        spacing: 10
-
-                        Rectangle {
-                            width: 64
-                            height: 64
-                            radius: 32
-                            Layout.alignment: Qt.AlignHCenter
-                            color: Qt.rgba(14/255, 113/255, 235/255, 0.25)
-                            border.color: BrandTheme.zoomBlue
-                            border.width: 2
-                            Text {
-                                anchors.centerIn: parent
-                                text: "📹"
-                                font.pixelSize: 26
-                            }
-                        }
-
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: "Start Meeting"
-                            color: "#FFFFFF"
-                            font.pixelSize: 15
-                            font.bold: true
-                            font.family: "Segoe UI, -apple-system, Roboto, sans-serif"
-                        }
-
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: "Instant session"
-                            color: "#94A3B8"
-                            font.pixelSize: 11
-                        }
-                    }
-                }
-
-                // Action 2: Join a Meeting
-                Rectangle {
-                    id: joinCard
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    radius: 14
-                    color: joinMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
-                    border.color: joinMouse.containsMouse ? BrandTheme.zoomBlue : Qt.rgba(1, 1, 1, 0.12)
-                    border.width: joinMouse.containsMouse ? 2 : 1
-
-                    Behavior on color { ColorAnimation { duration: 150 } }
-
-                    MouseArea {
-                        id: joinMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: room.joinMeeting("4920193847", "")
-                    }
-
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        spacing: 10
-
-                        Rectangle {
-                            width: 64
-                            height: 64
-                            radius: 32
-                            Layout.alignment: Qt.AlignHCenter
-                            color: Qt.rgba(1, 1, 1, 0.10)
-                            border.color: Qt.rgba(1, 1, 1, 0.40)
-                            border.width: 1
-                            Text {
-                                anchors.centerIn: parent
-                                text: "➕"
-                                font.pixelSize: 24
-                            }
-                        }
-
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: "Join Meeting"
-                            color: "#FFFFFF"
-                            font.pixelSize: 15
-                            font.bold: true
-                            font.family: "Segoe UI, -apple-system, Roboto, sans-serif"
-                        }
-
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: "With Meeting ID"
-                            color: "#94A3B8"
-                            font.pixelSize: 11
-                        }
-                    }
-                }
-
-                // Action 3: Share Screen
-                Rectangle {
-                    id: shareCard
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    radius: 14
-                    color: shareMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
-                    border.color: shareMouse.containsMouse ? BrandTheme.zoomBlue : Qt.rgba(1, 1, 1, 0.12)
-                    border.width: shareMouse.containsMouse ? 2 : 1
-
-                    Behavior on color { ColorAnimation { duration: 150 } }
-
-                    MouseArea {
-                        id: shareMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: room.toggleScreenShare()
-                    }
-
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        spacing: 10
-
-                        Rectangle {
-                            width: 64
-                            height: 64
-                            radius: 32
-                            Layout.alignment: Qt.AlignHCenter
-                            color: Qt.rgba(1, 1, 1, 0.10)
-                            border.color: Qt.rgba(1, 1, 1, 0.40)
-                            border.width: 1
-                            Text {
-                                anchors.centerIn: parent
-                                text: "📤"
-                                font.pixelSize: 24
-                            }
-                        }
-
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: "Share Screen"
-                            color: "#FFFFFF"
-                            font.pixelSize: 15
-                            font.bold: true
-                            font.family: "Segoe UI, -apple-system, Roboto, sans-serif"
-                        }
-
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: "Wireless or HDMI"
-                            color: "#94A3B8"
-                            font.pixelSize: 11
+                columns: root.width >= 700 ? 3 : 1
+                columnSpacing: 12
+                rowSpacing: 8
+                Repeater {
+                    model: [
+                        { title: "Join a meeting", detail: "Enter the meeting ID and optional passcode using the keypad." },
+                        { title: "Native meeting experience", detail: "Participant names and video appear here when you join." },
+                        { title: "Live diagnostics", detail: "Open Backend logs above to see SDK activity." }
+                    ]
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        implicitHeight: 70
+                        radius: 14
+                        color: BrandTheme.darkSlate
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            spacing: 5
+                            Text { Layout.fillWidth: true; text: modelData.title; color: BrandTheme.text; font.pixelSize: 14; font.bold: true; wrapMode: Text.WordWrap }
+                            Text { Layout.fillWidth: true; Layout.fillHeight: true; text: modelData.detail; color: BrandTheme.textSecondary; font.pixelSize: 12; wrapMode: Text.WordWrap }
                         }
                     }
                 }
             }
         }
     }
-
-    // ==========================================
-    // 3. BOTTOM LOGO (Image 1: zoomrooms branding)
-    // ==========================================
-    Row {
+    Text {
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 36
         anchors.horizontalCenter: parent.horizontalCenter
-        visible: !room.inMeeting
-        spacing: 0
-
-        Text {
-            text: "zoom"
-            color: "#2D8CFF"
-            font.pixelSize: 34
-            font.bold: true
-            font.family: "Segoe UI, -apple-system, Roboto, sans-serif"
-            opacity: 0.90
-        }
-        Text {
-            text: "rooms"
-            color: "#2D8CFF"
-            font.pixelSize: 34
-            font.weight: Font.Light
-            font.family: "Segoe UI, -apple-system, Roboto, sans-serif"
-            opacity: 0.85
-        }
+        anchors.bottomMargin: 20
+        visible: !room.inMeeting && !root.minimalChrome
+        text: room.backendMode + " / Native Qt endpoint"
+        color: BrandTheme.textSecondary
+        font.pixelSize: 12
     }
 
-    // ==========================================
-    // 4. IN-MEETING CONFERENCE STAGE (When inside meeting)
-    // ==========================================
     Item {
         id: meetingStage
         anchors.fill: parent
@@ -446,9 +115,10 @@ Rectangle {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            height: 56
-            color: Qt.rgba(11/255, 16/255, 27/255, 0.85)
-            border.color: Qt.rgba(1, 1, 1, 0.1)
+            visible: !root.minimalChrome
+            height: visible ? 56 : 0
+            color: BrandTheme.panelTint
+            border.color: BrandTheme.lineColor
 
             RowLayout {
                 anchors.fill: parent
@@ -459,21 +129,25 @@ Rectangle {
                 Text { text: "🔒"; font.pixelSize: 16 }
 
                 Text {
+                    Layout.fillWidth: true
                     text: room.meetingTopic.length > 0 ? room.meetingTopic : "Zoom Conference"
-                    color: "#FFFFFF"
+                    color: BrandTheme.primaryText
                     font.pixelSize: 17
                     font.bold: true
+                    elide: Text.ElideRight
                 }
 
                 Rectangle {
+                    visible: root.width >= 800
                     width: 1
                     height: 20
-                    color: Qt.rgba(1, 1, 1, 0.2)
+                    color: BrandTheme.border
                 }
 
                 Text {
+                    visible: root.width >= 800
                     text: "Meeting ID: " + room.meetingId
-                    color: "#9AA0A6"
+                    color: BrandTheme.primaryText
                     font.pixelSize: 14
                 }
 
@@ -481,7 +155,7 @@ Rectangle {
 
                 Text {
                     text: "👥 " + room.participantCount
-                    color: "#FFFFFF"
+                    color: BrandTheme.primaryText
                     font.pixelSize: 14
                     font.bold: true
                 }
@@ -490,8 +164,8 @@ Rectangle {
                     height: 32
                     width: 90
                     radius: 8
-                    color: Qt.rgba(0, 0, 0, 0.4)
-                    border.color: Qt.rgba(1, 1, 1, 0.15)
+                    color: BrandTheme.fieldTint
+                    border.color: BrandTheme.lineColor
 
                     RowLayout {
                         anchors.centerIn: parent
@@ -499,7 +173,7 @@ Rectangle {
                         Text { text: "⏱"; font.pixelSize: 12 }
                         Text {
                             text: Math.floor(room.meetingDuration / 60) + ":" + ((room.meetingDuration % 60 < 10 ? "0" : "") + (room.meetingDuration % 60))
-                            color: "#00E676"
+                            color: BrandTheme.primaryText
                             font.pixelSize: 13
                             font.bold: true
                         }
@@ -508,10 +182,38 @@ Rectangle {
             }
         }
 
+        Rectangle {
+            id: participantVideoNotice
+            objectName: "participantVideoNotice"
+            anchors.top: meetingHeader.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            visible: room.participantVideoStatus.length > 0
+            height: visible ? videoNoticeText.implicitHeight + 24 : 0
+            radius: 8
+            color: BrandTheme.dialogTint
+            border.color: BrandTheme.lineColor
+
+            Text {
+                id: videoNoticeText
+                objectName: "participantVideoNoticeText"
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.margins: 12
+                text: room.participantVideoStatus
+                wrapMode: Text.WordWrap
+                color: BrandTheme.primaryText
+                font.pixelSize: 14
+            }
+        }
+
         // Live participant gallery driven by the native Meeting SDK.
         GridView {
             id: participantGallery
-            anchors.top: meetingHeader.bottom
+            anchors.top: participantVideoNotice.bottom
             anchors.bottom: parent.bottom
             anchors.left: parent.left
             anchors.right: parent.right
@@ -535,12 +237,13 @@ Rectangle {
                     anchors.margins: 6
                     radius: 14
                     clip: true
-                    color: Qt.rgba(17/255, 24/255, 39/255, 0.90)
-                    border.color: modelData.talking ? "#00E676" : Qt.rgba(255, 255, 255, 0.15)
+                    color: BrandTheme.panelTint
+                    border.color: modelData.talking ? BrandTheme.surface : BrandTheme.border
                     border.width: modelData.talking ? 3 : 1
 
                     Image {
                         id: participantVideo
+                        objectName: "participantVideo-" + modelData.userId
                         anchors.fill: parent
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
@@ -570,7 +273,7 @@ Rectangle {
                     Text {
                         anchors.centerIn: parent
                         text: modelData.name.length > 0 ? modelData.name.charAt(0).toUpperCase() : "👤"
-                        color: "#D9E2F2"
+                        color: BrandTheme.primaryText
                         font.pixelSize: 64
                         font.bold: true
                         opacity: participantVideo.visible ? 0 : 0.65
@@ -583,7 +286,7 @@ Rectangle {
                         anchors.margins: 14
                         height: 30
                         radius: 8
-                        color: Qt.rgba(0, 0, 0, 0.70)
+                        color: BrandTheme.fieldTint
                         width: tagRow.width + 18
 
                         RowLayout {
@@ -598,7 +301,7 @@ Rectangle {
                                 text: modelData.name
                                       + (modelData.isSelf ? " (You)" : "")
                                       + (modelData.role.length > 0 ? " · " + modelData.role : "")
-                                color: "#FFFFFF"
+                                color: BrandTheme.primaryText
                                 font.pixelSize: 13
                                 font.bold: true
                                 elide: Text.ElideRight
@@ -614,11 +317,10 @@ Rectangle {
             anchors.centerIn: parent
             visible: room.participantCount === 0
             text: "Waiting for participant information…"
-            color: "#D9E2F2"
+            color: BrandTheme.primaryText
             font.pixelSize: 20
         }
     }
-
 
     // Reaction Animation Receiver
     Connections {
@@ -628,21 +330,6 @@ Rectangle {
             if (comp.status === Component.Ready) {
                 comp.createObject(root, { "emoji": emoji, "x": root.width * 0.8 + (Math.random() * 80 - 40), "y": root.height - 100 })
             }
-        }
-    }
-
-    // ==========================================
-    // 6. BACKEND DIAGNOSTICS TERMINAL OVERLAY
-    // Toggleable on TV via F12 or clicking the alert badge
-    // ==========================================
-
-
-    // Global Key Listener for diagnostics shortcut
-    focus: true
-    Keys.onPressed: (event) => {
-        if (event.key === Qt.Key_F12 || (event.modifiers & Qt.ControlModifier && event.key === Qt.Key_D)) {
-            room.toggleDebugTerminal()
-            event.accepted = true
         }
     }
 }

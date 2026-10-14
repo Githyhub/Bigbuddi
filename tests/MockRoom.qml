@@ -1,0 +1,71 @@
+import QtQuick
+QtObject {
+    property string roomName: "Studio"
+    property string sharingKey: ""
+    property string pairingPin: ""
+    property string ipAddress: ""
+    property bool inMeeting: false
+    property string meetingId: ""
+    property string meetingTopic: ""
+    property int meetingDuration: 0
+    property bool audioMuted: false
+    property bool videoMuted: false
+    property bool screenSharing: false
+    property bool meetingLocked: false
+    property bool waitingRoomEnabled: false
+    property bool recording: false
+    property int participantCount: 0
+    property var participants: []
+    property string participantVideoStatus: ""
+    property int speakerVolume: 50
+    property string layoutMode: "gallery"
+    property string zrcStatus: "UNPAIRED"
+    property string zrcPairedRoomName: ""
+    property string backendMode: "MEETING"
+    property bool pairingSupported: false
+    property bool meetingSdkCredentialsStored: false
+    property string meetingSdkCredentialStatus: "Credentials not stored"
+    property bool kioskMode: false
+    property bool tvWindowVisible: true
+    property bool monitorWindowVisible: true
+    property int micLevel: 0
+    property string cameraPreset1: "Preset 1"
+    property string cameraPreset2: "Preset 2"
+    property string cameraPreset3: "Preset 3"
+    property string backgroundImage: "qrc:/background.jpg"
+    property bool whiteboardActive: false
+    signal reactionReceived(string emoji)
+    property bool joinAccepted: false
+    property string joinedId: ""
+    property string joinedPasscode: ""
+    property int leaveCalls: 0
+    property int endCalls: 0
+    function joinMeeting(id, passcode) { joinedId = id; joinedPasscode = passcode; return joinAccepted }
+    function pairWithActivationCode() { return true }
+    function authenticateMeetingSdk() { return true }
+    function saveMeetingSdkCredentials() { return true }
+    function clearMeetingSdkCredentials() { return true }
+    function unpairRoom() { return true }
+    function startInstantMeeting() { return true }
+    function leaveMeeting() { leaveCalls++; return true }
+    function endMeetingForAll() { endCalls++; return true }
+    function toggleAudio() { audioMuted = !audioMuted; return true }
+    function toggleVideo() { videoMuted = !videoMuted; return true }
+    function toggleScreenShare() { screenSharing = !screenSharing; return true }
+    function setLayoutMode() { return true }
+    function toggleMeetingLock() { return true }
+    function toggleWaitingRoom() { return true }
+    function toggleRecording() { return true }
+    function toggleWhiteboard() { return true }
+    function sendReaction() { return true }
+    function muteAllParticipants() { return true }
+    function minimizeWindow() { return true }
+    function recallCameraPreset() { return true }
+    function saveCameraPreset() { return true }
+    function testSpeakerTone() { return true }
+    function triggerPTZ() { return true }
+    function setRoomName(value) { roomName = value }
+    function setKioskMode(value) { kioskMode = value }
+    function setTvWindowVisible(value) { tvWindowVisible = value }
+    function setSpeakerVolume(value) { speakerVolume = value }
+}

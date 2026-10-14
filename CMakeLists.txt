@@ -17,6 +17,20 @@ if(NOT OPENROOM_BACKEND MATCHES "^(AUTO|MEETING|ZRC)$")
     message(FATAL_ERROR "OPENROOM_BACKEND must be AUTO, MEETING, or ZRC")
 endif()
 
+option(OPENROOM_BUILD_UI_TESTS "Build UI smoke tests with a fake room (no SDK calls)" OFF)
+if(OPENROOM_BUILD_UI_TESTS)
+    enable_testing()
+    add_executable(test_ui tests/test_ui.cpp tests/ui-test.qrc qml/qml.qrc
+        src/MeetingVideoProvider.h src/MeetingVideoProvider.cpp)
+    target_link_libraries(test_ui PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2)
+    add_test(NAME ui_smoke COMMAND test_ui)
+    set_tests_properties(ui_smoke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic")
+    add_executable(test_devices tests/test_devices.cpp src/DeviceDiagnostics.h src/DeviceDiagnostics.cpp)
+    target_include_directories(test_devices PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(test_devices PRIVATE Qt6::Core)
+    add_test(NAME device_diagnostics COMMAND test_devices)
+endif()
+
 set(IS_ARM64 FALSE)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|ARM64")
     set(IS_ARM64 TRUE)
@@ -56,6 +70,10 @@ endif()
 
 set(SOURCES
     src/main.cpp
+    src/BackendConsole.h
+    src/BackendConsole.cpp
+    src/DeviceDiagnostics.h
+    src/DeviceDiagnostics.cpp
     src/RoomEngine.h
     src/RoomEngine.cpp
     src/CSAPIServer.h
@@ -126,8 +144,19 @@ if(OPENROOM_BACKEND STREQUAL "MEETING" AND NOT USE_NATIVE_MEETING_SDK)
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party/zoom-meeting-sdk/h
     )
-    target_link_libraries(meeting_sdk_native_header_check PRIVATE Qt6::Core Qt6::Network)
+    target_link_libraries(meeting_sdk_native_header_check PRIVATE Qt6::Core)
     target_link_libraries(meeting_sdk_native_header_check PRIVATE Qt6Keychain::Qt6Keychain)
 endif()
 
 install(TARGETS openroom_native RUNTIME DESTINATION bin)
+
+option(OPENROOM_BUILD_CONSOLE_TESTS "Build the backend console smoke tests" OFF)
+if(OPENROOM_BUILD_CONSOLE_TESTS AND UNIX)
+    enable_testing()
+    add_executable(test_backend_console tests/test_backend_console.cpp
+        src/BackendConsole.h src/BackendConsole.cpp qml/qml.qrc)
+    target_include_directories(test_backend_console PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(test_backend_console PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2)
+    add_test(NAME backend_console COMMAND test_backend_console)
+    set_tests_properties(backend_console PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic")
+endif()

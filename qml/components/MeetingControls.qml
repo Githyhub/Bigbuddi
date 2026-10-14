@@ -5,7 +5,7 @@ import QtQuick.Layouts
 Rectangle {
     id: root
     anchors.fill: parent
-    color: "#FFFFFF" // Neat Pad daylight clean background
+    color: "transparent"
 
     property string activeModal: "" // "security", "view", "camera", "participants", "more", "end"
 
@@ -13,7 +13,7 @@ Rectangle {
     Rectangle {
         anchors.fill: parent
         color: "transparent"
-        border.color: "#E2E8F0"
+        border.color: BrandTheme.border
         border.width: 1
     }
 
@@ -29,7 +29,7 @@ Rectangle {
             Layout.fillWidth: true
             height: 44
 
-            // Left: Encryption Status (Green Shield with Check)
+            // Left: Encryption status badge
             Row {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
@@ -39,12 +39,12 @@ Rectangle {
                     width: 26
                     height: 26
                     radius: 13
-                    color: "#00C853" // Zoom Verified Green
+                    color: BrandTheme.text
 
                     Text {
                         anchors.centerIn: parent
                         text: "✓"
-                        color: "#FFFFFF"
+                        color: BrandTheme.primaryText
                         font.pixelSize: 15
                         font.bold: true
                     }
@@ -53,7 +53,7 @@ Rectangle {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: room.meetingLocked ? "Meeting Locked" : "Encrypted"
-                    color: "#5F6368"
+                    color: BrandTheme.text
                     font.pixelSize: 13
                     font.bold: true
                 }
@@ -63,7 +63,7 @@ Rectangle {
             Text {
                 anchors.centerIn: parent
                 text: room.meetingTopic.length > 0 ? room.meetingTopic : (room.roomName + " Meeting")
-                color: "#1A1D20"
+                color: BrandTheme.text
                 font.pixelSize: 18
                 font.bold: true
                 font.family: "Segoe UI, -apple-system, Roboto, sans-serif"
@@ -80,14 +80,14 @@ Rectangle {
                 contentItem: Text {
                     text: "⚙"
                     font.pixelSize: 22
-                    color: "#5F6368"
+                    color: BrandTheme.text
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
 
                 background: Rectangle {
                     radius: 20
-                    color: settingsBtn.hovered ? "#EFF2F6" : "transparent"
+                    color: settingsBtn.hovered ? BrandTheme.fieldTint : "transparent"
                 }
 
                 onClicked: root.activeModal = (root.activeModal === "settings" ? "" : "settings")
@@ -124,11 +124,12 @@ Rectangle {
                             height: 76
                             radius: 38
                             anchors.horizontalCenter: parent.horizontalCenter
-                            color: room.audioMuted ? "#E53935" : (audioArea.containsMouse ? "#E2E7EE" : "#EFF2F6")
+                            color: room.audioMuted ? BrandTheme.primary : (audioArea.containsMouse ? BrandTheme.background : BrandTheme.fieldTint)
 
                             Text {
                                 anchors.centerIn: parent
                                 text: room.audioMuted ? "🔇" : "🎙"
+                                color: room.audioMuted ? BrandTheme.primaryText : BrandTheme.text
                                 font.pixelSize: 30
                             }
                         }
@@ -136,7 +137,7 @@ Rectangle {
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: room.audioMuted ? "Unmute" : "Mute"
-                            color: room.audioMuted ? "#E53935" : "#1A1D20"
+                            color: room.audioMuted ? BrandTheme.text : BrandTheme.text
                             font.pixelSize: 13
                             font.bold: true
                             font.family: "Segoe UI, -apple-system, Roboto, sans-serif"
@@ -166,11 +167,12 @@ Rectangle {
                             height: 76
                             radius: 38
                             anchors.horizontalCenter: parent.horizontalCenter
-                            color: room.videoMuted ? "#E53935" : (videoArea.containsMouse ? "#E2E7EE" : "#EFF2F6")
+                            color: room.videoMuted ? BrandTheme.primary : (videoArea.containsMouse ? BrandTheme.background : BrandTheme.fieldTint)
 
                             Text {
                                 anchors.centerIn: parent
                                 text: room.videoMuted ? "🚫" : "📹"
+                                color: room.videoMuted ? BrandTheme.primaryText : BrandTheme.text
                                 font.pixelSize: 30
                             }
                         }
@@ -178,7 +180,7 @@ Rectangle {
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: room.videoMuted ? "Start Video" : "Stop Video"
-                            color: room.videoMuted ? "#E53935" : "#1A1D20"
+                            color: room.videoMuted ? BrandTheme.text : BrandTheme.text
                             font.pixelSize: 13
                             font.bold: true
                             font.family: "Segoe UI, -apple-system, Roboto, sans-serif"
@@ -187,7 +189,7 @@ Rectangle {
                 }
             }
 
-            // (3) SHARE CONTENT (Vibrant Green)
+            // (3) SHARE CONTENT
             Item {
                 width: 90
                 height: 110
@@ -208,12 +210,12 @@ Rectangle {
                             height: 76
                             radius: 38
                             anchors.horizontalCenter: parent.horizontalCenter
-                            color: room.screenSharing ? "#E53935" : (shareArea.containsMouse ? "#00B048" : "#00C853")
+                            color: room.screenSharing ? BrandTheme.primary : (shareArea.containsMouse ? BrandTheme.accent : BrandTheme.primary)
 
                             Text {
                                 anchors.centerIn: parent
                                 text: room.screenSharing ? "⏹" : "↑"
-                                color: "#FFFFFF"
+                                color: BrandTheme.primaryText
                                 font.pixelSize: 32
                                 font.bold: true
                             }
@@ -222,7 +224,7 @@ Rectangle {
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: room.screenSharing ? "Stop Share" : "Share Content"
-                            color: room.screenSharing ? "#E53935" : "#1A1D20"
+                            color: room.screenSharing ? BrandTheme.text : BrandTheme.text
                             font.pixelSize: 13
                             font.bold: true
                             font.family: "Segoe UI, -apple-system, Roboto, sans-serif"
@@ -260,17 +262,18 @@ Rectangle {
                             height: 52
                             radius: 26
                             anchors.horizontalCenter: parent.horizontalCenter
-                            color: root.activeModal === "security" ? "#0E71EB" : (secArea.containsMouse ? "#E2E7EE" : "#EFF2F6")
+                            color: root.activeModal === "security" ? BrandTheme.primary : (secArea.containsMouse ? BrandTheme.background : BrandTheme.fieldTint)
                             Text {
                                 anchors.centerIn: parent
                                 text: "🛡"
+                                color: root.activeModal === "security" ? BrandTheme.primaryText : BrandTheme.text
                                 font.pixelSize: 22
                             }
                         }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: "Security"
-                            color: root.activeModal === "security" ? "#0E71EB" : "#1A1D20"
+                            color: root.activeModal === "security" ? BrandTheme.text : BrandTheme.text
                             font.pixelSize: 12
                             font.bold: true
                         }
@@ -297,17 +300,18 @@ Rectangle {
                             height: 52
                             radius: 26
                             anchors.horizontalCenter: parent.horizontalCenter
-                            color: root.activeModal === "view" ? "#0E71EB" : (viewArea.containsMouse ? "#E2E7EE" : "#EFF2F6")
+                            color: root.activeModal === "view" ? BrandTheme.primary : (viewArea.containsMouse ? BrandTheme.background : BrandTheme.fieldTint)
                             Text {
                                 anchors.centerIn: parent
                                 text: "🗖"
+                                color: root.activeModal === "view" ? BrandTheme.primaryText : BrandTheme.text
                                 font.pixelSize: 22
                             }
                         }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: "View"
-                            color: root.activeModal === "view" ? "#0E71EB" : "#1A1D20"
+                            color: root.activeModal === "view" ? BrandTheme.text : BrandTheme.text
                             font.pixelSize: 12
                             font.bold: true
                         }
@@ -334,7 +338,7 @@ Rectangle {
                             height: 52
                             radius: 26
                             anchors.horizontalCenter: parent.horizontalCenter
-                            color: root.activeModal === "camera" ? "#0E71EB" : (camArea.containsMouse ? "#E2E7EE" : "#EFF2F6")
+                            color: root.activeModal === "camera" ? BrandTheme.primary : (camArea.containsMouse ? BrandTheme.background : BrandTheme.fieldTint)
                             Text {
                                 anchors.centerIn: parent
                                 text: "✥"
@@ -344,7 +348,7 @@ Rectangle {
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: "Camera Control"
-                            color: root.activeModal === "camera" ? "#0E71EB" : "#1A1D20"
+                            color: root.activeModal === "camera" ? BrandTheme.text : BrandTheme.text
                             font.pixelSize: 11
                             font.bold: true
                         }
@@ -374,10 +378,11 @@ Rectangle {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: 26
-                                color: root.activeModal === "participants" ? "#0E71EB" : (partArea.containsMouse ? "#E2E7EE" : "#EFF2F6")
+                                color: root.activeModal === "participants" ? BrandTheme.primary : (partArea.containsMouse ? BrandTheme.background : BrandTheme.fieldTint)
                                 Text {
                                     anchors.centerIn: parent
                                     text: "👥"
+                                color: root.activeModal === "participants" ? BrandTheme.primaryText : BrandTheme.text
                                     font.pixelSize: 22
                                 }
                             }
@@ -389,14 +394,14 @@ Rectangle {
                                 width: 18
                                 height: 18
                                 radius: 9
-                                color: "#00C853"
-                                border.color: "#FFFFFF"
+                                color: BrandTheme.text
+                                border.color: BrandTheme.primaryText
                                 border.width: 1
 
                                 Text {
                                     anchors.centerIn: parent
                                     text: room.participantCount
-                                    color: "#FFFFFF"
+                                    color: BrandTheme.primaryText
                                     font.pixelSize: 10
                                     font.bold: true
                                 }
@@ -405,7 +410,7 @@ Rectangle {
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: "Participants"
-                            color: root.activeModal === "participants" ? "#0E71EB" : "#1A1D20"
+                            color: root.activeModal === "participants" ? BrandTheme.text : BrandTheme.text
                             font.pixelSize: 12
                             font.bold: true
                         }
@@ -432,17 +437,18 @@ Rectangle {
                             height: 52
                             radius: 26
                             anchors.horizontalCenter: parent.horizontalCenter
-                            color: root.activeModal === "chat" ? "#0E71EB" : (chatArea.containsMouse ? "#E2E7EE" : "#EFF2F6")
+                            color: root.activeModal === "chat" ? BrandTheme.primary : (chatArea.containsMouse ? BrandTheme.background : BrandTheme.fieldTint)
                             Text {
                                 anchors.centerIn: parent
                                 text: "💬"
+                                color: root.activeModal === "chat" ? BrandTheme.primaryText : BrandTheme.text
                                 font.pixelSize: 22
                             }
                         }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: "Chat"
-                            color: root.activeModal === "chat" ? "#0E71EB" : "#1A1D20"
+                            color: root.activeModal === "chat" ? BrandTheme.text : BrandTheme.text
                             font.pixelSize: 12
                             font.bold: true
                         }
@@ -469,21 +475,21 @@ Rectangle {
                             height: 52
                             radius: 26
                             anchors.horizontalCenter: parent.horizontalCenter
-                            color: room.recording ? "#FFEBEE" : (recArea.containsMouse ? "#E2E7EE" : "#EFF2F6")
-                            border.color: room.recording ? "#E53935" : "transparent"
+                            color: room.recording ? BrandTheme.fieldTint : (recArea.containsMouse ? BrandTheme.background : BrandTheme.fieldTint)
+                            border.color: room.recording ? BrandTheme.primary : "transparent"
                             border.width: room.recording ? 2 : 0
 
                             Text {
                                 anchors.centerIn: parent
                                 text: "⏺"
-                                color: room.recording ? "#E53935" : "#5F6368"
+                                color: room.recording ? BrandTheme.text : BrandTheme.text
                                 font.pixelSize: 22
                             }
                         }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: room.recording ? "Recording" : "Record"
-                            color: room.recording ? "#E53935" : "#1A1D20"
+                            color: room.recording ? BrandTheme.text : BrandTheme.text
                             font.pixelSize: 12
                             font.bold: true
                         }
@@ -510,19 +516,19 @@ Rectangle {
                             height: 52
                             radius: 26
                             anchors.horizontalCenter: parent.horizontalCenter
-                            color: root.activeModal === "more" ? "#0E71EB" : (moreArea.containsMouse ? "#E2E7EE" : "#EFF2F6")
+                            color: root.activeModal === "more" ? BrandTheme.primary : (moreArea.containsMouse ? BrandTheme.background : BrandTheme.fieldTint)
                             Text {
                                 anchors.centerIn: parent
                                 text: "⋯"
                                 font.pixelSize: 26
                                 font.bold: true
-                                color: "#1A1D20"
+                                color: root.activeModal === "more" ? BrandTheme.primaryText : BrandTheme.text
                             }
                         }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: "More"
-                            color: root.activeModal === "more" ? "#0E71EB" : "#1A1D20"
+                            color: root.activeModal === "more" ? BrandTheme.text : BrandTheme.text
                             font.pixelSize: 12
                             font.bold: true
                         }
@@ -545,8 +551,8 @@ Rectangle {
                 anchors.left: parent.left
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 8
-                text: "Neat Pad • Zoom Rooms Controller"
-                color: "#9AA0A6"
+                text: "OpenRoom • Meeting controls"
+                color: BrandTheme.text
                 font.pixelSize: 12
                 font.bold: true
             }
@@ -556,7 +562,7 @@ Rectangle {
                 anchors.centerIn: parent
                 spacing: 28
 
-                // End Meeting Button (Circular Red)
+                // End meeting button
                 Item {
                     width: 70
                     height: 80
@@ -577,11 +583,12 @@ Rectangle {
                                 height: 56
                                 radius: 28
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                color: endBtnArea.containsMouse ? "#C62828" : "#E53935"
+                                color: endBtnArea.containsMouse ? BrandTheme.accent : BrandTheme.primary
 
                                 Text {
                                     anchors.centerIn: parent
                                     text: "🚪"
+                                color: BrandTheme.primaryText
                                     font.pixelSize: 24
                                 }
                             }
@@ -589,7 +596,7 @@ Rectangle {
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: "End"
-                                color: "#E53935"
+                                color: BrandTheme.text
                                 font.pixelSize: 12
                                 font.bold: true
                             }
@@ -602,7 +609,7 @@ Rectangle {
                     width: 230
                     height: 48
                     radius: 24
-                    color: "#EFF2F6"
+                    color: BrandTheme.fieldTint
                     anchors.verticalCenter: parent.verticalCenter
 
                     RowLayout {
@@ -640,8 +647,8 @@ Rectangle {
         width: 320
         height: 180
         radius: 16
-        color: "#FFFFFF"
-        border.color: "#E2E8F0"
+        color: BrandTheme.dialogTint
+        border.color: BrandTheme.lineColor
         border.width: 1
         visible: root.activeModal === "security"
         z: 10
@@ -651,7 +658,7 @@ Rectangle {
             anchors.margins: 20
             spacing: 12
 
-            Text { text: "Security Options"; font.bold: true; font.pixelSize: 16; color: "#1A1D20" }
+            Text { text: "Security Options"; font.bold: true; font.pixelSize: 16; color: BrandTheme.text }
 
             Button {
                 Layout.fillWidth: true
@@ -679,8 +686,8 @@ Rectangle {
         width: 320
         height: 220
         radius: 16
-        color: "#FFFFFF"
-        border.color: "#E2E8F0"
+        color: BrandTheme.dialogTint
+        border.color: BrandTheme.lineColor
         border.width: 1
         visible: root.activeModal === "view"
         z: 10
@@ -690,7 +697,7 @@ Rectangle {
             anchors.margins: 20
             spacing: 12
 
-            Text { text: "Change TV Display Layout"; font.bold: true; font.pixelSize: 16; color: "#1A1D20" }
+            Text { text: "Change participant layout"; font.bold: true; font.pixelSize: 16; color: BrandTheme.text }
 
             Button {
                 Layout.fillWidth: true
@@ -727,8 +734,8 @@ Rectangle {
         width: 360
         height: 260
         radius: 16
-        color: "#FFFFFF"
-        border.color: "#E2E8F0"
+        color: BrandTheme.dialogTint
+        border.color: BrandTheme.lineColor
         border.width: 1
         visible: root.activeModal === "camera"
         z: 10
@@ -738,7 +745,7 @@ Rectangle {
             anchors.margins: 20
             spacing: 12
 
-            Text { text: "Camera Control (PTZ Presets)"; font.bold: true; font.pixelSize: 16; color: "#1A1D20" }
+            Text { text: "Camera Control (PTZ Presets)"; font.bold: true; font.pixelSize: 16; color: BrandTheme.text }
 
             RowLayout {
                 Layout.fillWidth: true
@@ -770,8 +777,8 @@ Rectangle {
         width: 360
         height: 280
         radius: 16
-        color: "#FFFFFF"
-        border.color: "#E2E8F0"
+        color: BrandTheme.dialogTint
+        border.color: BrandTheme.lineColor
         border.width: 1
         visible: root.activeModal === "participants"
         z: 10
@@ -782,7 +789,7 @@ Rectangle {
             spacing: 10
 
             RowLayout {
-                Text { text: "Participants (" + room.participantCount + ")"; font.bold: true; font.pixelSize: 16; color: "#1A1D20" }
+                Text { text: "Participants (" + room.participantCount + ")"; font.bold: true; font.pixelSize: 16; color: BrandTheme.text }
                 Item { Layout.fillWidth: true }
                 Button { text: "✕"; implicitWidth: 32; implicitHeight: 32; onClicked: root.activeModal = "" }
             }
@@ -800,7 +807,7 @@ Rectangle {
                               + (modelData.isSelf ? " (You)" : "")
                               + (modelData.role.length > 0 ? " · " + modelData.role : "")
                         font.pixelSize: 13
-                        color: "#1A1D20"
+                        color: BrandTheme.text
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -811,7 +818,7 @@ Rectangle {
             Button {
                 Layout.fillWidth: true
                 text: "🔇 Mute All Attendees"
-                contentItem: Text { text: "🔇 Mute All Attendees"; color: "#E53935"; font.bold: true; horizontalAlignment: Text.AlignHCenter }
+                contentItem: Text { text: "🔇 Mute All Attendees"; color: BrandTheme.primary; font.bold: true; horizontalAlignment: Text.AlignHCenter }
                 onClicked: room.muteAllParticipants()
             }
         }
@@ -823,8 +830,8 @@ Rectangle {
         width: 340
         height: 180
         radius: 16
-        color: "#FFFFFF"
-        border.color: "#E2E8F0"
+        color: BrandTheme.dialogTint
+        border.color: BrandTheme.lineColor
         border.width: 1
         visible: root.activeModal === "more"
         z: 10
@@ -834,7 +841,7 @@ Rectangle {
             anchors.margins: 20
             spacing: 14
 
-            Text { text: "Meeting Reactions (Send to TV)"; font.bold: true; font.pixelSize: 14; color: "#1A1D20" }
+            Text { text: "Meeting reactions"; font.bold: true; font.pixelSize: 14; color: BrandTheme.text }
 
             RowLayout {
                 Layout.fillWidth: true
@@ -869,8 +876,8 @@ Rectangle {
         width: 340
         height: 200
         radius: 18
-        color: "#FFFFFF"
-        border.color: "#E2E8F0"
+        color: BrandTheme.dialogTint
+        border.color: BrandTheme.lineColor
         border.width: 1
         visible: root.activeModal === "end"
         z: 20
@@ -884,7 +891,7 @@ Rectangle {
                 text: "Do you want to leave this meeting?"
                 font.bold: true
                 font.pixelSize: 16
-                color: "#1A1D20"
+                color: BrandTheme.text
                 Layout.alignment: Qt.AlignHCenter
             }
 
@@ -896,14 +903,14 @@ Rectangle {
                 text: "End Meeting for All"
                 contentItem: Text {
                     text: endAllBtn.text
-                    color: "#FFFFFF"
+                    color: BrandTheme.primaryText
                     font.bold: true
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
                 background: Rectangle {
                     radius: 10
-                    color: "#E53935"
+                    color: BrandTheme.text
                 }
                 onClicked: {
                     root.activeModal = ""
@@ -919,14 +926,14 @@ Rectangle {
                 text: "Leave Meeting"
                 contentItem: Text {
                     text: leaveMeetingBtn.text
-                    color: "#1A1D20"
+                    color: BrandTheme.text
                     font.bold: true
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                 }
                 background: Rectangle {
                     radius: 10
-                    color: "#EFF2F6"
+                    color: BrandTheme.fieldTint
                 }
                 onClicked: {
                     root.activeModal = ""

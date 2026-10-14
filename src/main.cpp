@@ -14,10 +14,13 @@
 #include <QMutex>
 #include <QMutexLocker>
 #include <QTextStream>
+#include <QTimer>
 #include <cstdio>
 #include <cstdlib>
 #include "RoomEngine.h"
 #include "MeetingVideoProvider.h"
+#include "BackendConsole.h"
+#include "DeviceDiagnostics.h"
 
 namespace {
 
@@ -53,15 +56,6 @@ void openRoomMessageHandler(QtMsgType type, const QMessageLogContext &, const QS
             QTextStream stream(&g_logFile);
             stream << line << Qt::endl;
         }
-    }
-
-    // Forward logs directly to RoomEngine so the live in-app debug terminal
-    // can display backend events and highlight failures in real time.
-    if (auto *engine = RoomEngine::instance()) {
-        QMetaObject::invokeMethod(engine, "appendLog",
-                                  Qt::QueuedConnection,
-                                  Q_ARG(QString, QString::fromLatin1(messageLevel(type))),
-                                  Q_ARG(QString, message));
     }
 
     if (type == QtFatalMsg) {
@@ -115,49 +109,51 @@ int main(int argc, char *argv[])
     }
 
     QCommandLineParser parser;
-    parser.setApplicationDescription("OpenRoom Native Linux / ARM Dual-Display Zoom Room Appliance");
+    parser.setApplicationDescription("OpenRoom Native Linux / ARM Single-Display Meeting Appliance");
     parser.addHelpOption();
     parser.addVersionOption();
 
     QCommandLineOption kioskOption(QStringList() << "k" << "kiosk", "Launch in full-screen appliance kiosk mode");
     parser.addOption(kioskOption);
 
-    QCommandLineOption splitOption(QStringList() << "s" << "split", "Force side-by-side split on primary screen (desktop testing)");
+    QCommandLineOption splitOption(QStringList() << "s" << "split", "Legacy desktop option (single main window)");
     parser.addOption(splitOption);
-
-    QCommandLineOption jwtOption(QStringList() << "j" << "jwt", "Authenticate using Zoom Meeting SDK JWT token", "token");
-    parser.addOption(jwtOption);
-
-    QCommandLineOption debugOption(QStringList() << "d" << "debug", "Show live backend debug terminal overlay on startup");
-    parser.addOption(debugOption);
 
     parser.process(app);
 
     bool isKiosk = parser.isSet(kioskOption);
-    bool forceSplit = parser.isSet(splitOption);
 
-    if (parser.isSet(jwtOption)) {
-        const QString jwtToken = parser.value(jwtOption).trimmed();
-        if (!jwtToken.isEmpty()) {
-            qputenv("OPENROOM_MEETING_SDK_JWT", jwtToken.toUtf8());
-            qInfo() << "[OpenRoom] JWT token supplied via --jwt command line option";
-        }
-    }
+    const QString consoleDirectory = logPath.isEmpty()
+        ? QDir::tempPath() + QStringLiteral("/openroom-console") : QFileInfo(logPath).absolutePath();
+    BackendConsole backendConsole(consoleDirectory + QStringLiteral("/backend-console.log"));
+    QQuickView consoleView;
+    consoleView.setTitle(QStringLiteral("OpenRoom - Backend Console"));
+    consoleView.setResizeMode(QQuickView::SizeRootObjectToView);
+    consoleView.rootContext()->setContextProperty("backendConsole", &backendConsole);
+    consoleView.setSource(QUrl(QStringLiteral("qrc:/BackendConsole.qml")));
+    consoleView.resize(960, 600);
+    QObject::connect(&backendConsole, &BackendConsole::showRequested, &consoleView, [&consoleView]() {
+        consoleView.showNormal();
+        consoleView.raise();
+        consoleView.requestActivate();
+    });
+    qInfo() << "[Console] Popup ready; app and SDK stdout/stderr capture:" << backendConsole.capturing();
 
+    DeviceDiagnostics deviceDiagnostics;
     RoomEngine *engine = new RoomEngine(&app);
     if (!engine->initialize()) {
         qCritical() << "Failed to initialize RoomEngine";
+        qCritical() << "[Console] Backend initialization failed. Console remains open for diagnosis; close it to exit.";
+        backendConsole.drain();
+        consoleView.show();
+        app.exec();
         return 1;
     }
 
-    if (parser.isSet(jwtOption)) {
-        const QString jwtToken = parser.value(jwtOption).trimmed();
-        if (!jwtToken.isEmpty()) {
-            engine->authenticateWithJwt(jwtToken);
-        }
-    }
-
     const QList<QScreen*> screens = QGuiApplication::screens();
+    QObject::connect(engine, &RoomEngine::inMeetingChanged, &deviceDiagnostics, [&deviceDiagnostics, engine]() {
+        deviceDiagnostics.setMeetingActive(engine->inMeeting());
+    });
     qInfo() << "==========================================================";
     qInfo() << " OpenRoom Native C++ / Qt 6 Appliance";
     qInfo() << " Detected Display Count:" << screens.size();
@@ -170,124 +166,62 @@ int main(int argc, char *argv[])
     qInfo() << "==========================================================";
 
     QScreen *primaryScreen = QGuiApplication::primaryScreen();
-    QScreen *secondaryScreen = (screens.size() > 1) ? (screens[0] == primaryScreen ? screens[1] : screens[0]) : nullptr;
-
-    // 1. Create TV Video Wall Window (Screen 1)
-    QQuickView *tvView = new QQuickView();
-    tvView->setTitle("OpenRoom - TV Display (Screen 1)");
+    // One main window owns both the keypad and the participant gallery.
+    QQuickView *mainView = new QQuickView();
+    mainView->setTitle("OpenRoom - Meeting Appliance");
     auto *videoProvider = new MeetingVideoProvider();
-    tvView->engine()->addImageProvider(QStringLiteral("meetingvideo"), videoProvider);
+    mainView->engine()->addImageProvider(QStringLiteral("meetingvideo"), videoProvider);
     engine->setVideoProvider(videoProvider);
-    tvView->rootContext()->setContextProperty("room", engine);
-    tvView->rootContext()->setContextProperty("windowTarget", "tv");
-    tvView->setResizeMode(QQuickView::SizeRootObjectToView);
-    tvView->setSource(QUrl("qrc:/MainTV.qml"));
+    mainView->rootContext()->setContextProperty("room", engine);
+    mainView->rootContext()->setContextProperty("backendConsole", &backendConsole);
+    mainView->rootContext()->setContextProperty("deviceDiagnostics", &deviceDiagnostics);
+    mainView->rootContext()->setContextProperty("windowTarget", "main");
+    mainView->setResizeMode(QQuickView::SizeRootObjectToView);
+    mainView->setSource(QUrl("qrc:/MainController.qml"));
+    if (mainView->status() == QQuickView::Error) {
+        engine->setVideoProvider(nullptr);
+        delete mainView;
+        return 1;
+    }
+    QObject::connect(&deviceDiagnostics, &DeviceDiagnostics::installSuggested, mainView, [mainView]() {
+        if (!mainView->isVisible()) mainView->show();
+        mainView->raise();
+        mainView->requestActivate();
+    });
 
-    // 2. Create Desk Controller Window (Screen 2)
-    QQuickView *controllerView = new QQuickView();
-    controllerView->setTitle("OpenRoom - Desk Monitor Controller (Screen 2)");
-    controllerView->rootContext()->setContextProperty("room", engine);
-    controllerView->rootContext()->setContextProperty("windowTarget", "monitor");
-    controllerView->setResizeMode(QQuickView::SizeRootObjectToView);
-    controllerView->setSource(QUrl("qrc:/MainController.qml"));
-
-    // Window positioning logic
-    if (secondaryScreen && !forceSplit) {
-        // Multi-display mode
-        tvView->setScreen(primaryScreen);
-        QRect pGeo = primaryScreen->availableGeometry();
-        tvView->setGeometry(pGeo);
-
-        controllerView->setScreen(secondaryScreen);
-        QRect sGeo = secondaryScreen->availableGeometry();
-        controllerView->setGeometry(sGeo);
-
-        if (isKiosk) {
-            tvView->showFullScreen();
-            controllerView->showFullScreen();
-        } else {
-            tvView->show();
-            controllerView->show();
-        }
+    mainView->setScreen(primaryScreen);
+    mainView->setGeometry(primaryScreen->availableGeometry());
+    if (isKiosk) {
+        engine->setKioskMode(true);
+        mainView->showFullScreen();
     } else {
-        // Single display / Side-by-side desktop mode
-        QRect pGeo = primaryScreen->availableGeometry();
-        int tvWidth = static_cast<int>(pGeo.width() * 0.58);
-        int ctrlWidth = pGeo.width() - tvWidth - 16;
-        int winHeight = qMin(850, pGeo.height() - 40);
-
-        tvView->setGeometry(pGeo.x(), pGeo.y(), tvWidth, winHeight);
-        controllerView->setGeometry(pGeo.x() + tvWidth + 10, pGeo.y(), ctrlWidth, winHeight);
-
-        tvView->show();
-        controllerView->show();
+        mainView->show();
     }
 
-    // 3. Create Pop-Out Debug Terminal Window
-    QQuickView *terminalView = new QQuickView();
-    terminalView->setTitle("OpenRoom - Live Diagnostics & Debug Terminal");
-    terminalView->rootContext()->setContextProperty("room", engine);
-    terminalView->setResizeMode(QQuickView::SizeRootObjectToView);
-    terminalView->setSource(QUrl("qrc:/components/DebugTerminal.qml"));
-
-    QRect pGeo = primaryScreen->availableGeometry();
-    int termWidth = qMin(840, static_cast<int>(pGeo.width() * 0.55));
-    int termHeight = qMin(520, static_cast<int>(pGeo.height() * 0.5));
-    int termX = pGeo.x() + (pGeo.width() - termWidth) / 2;
-    int termY = pGeo.y() + pGeo.height() - termHeight - 20;
-    terminalView->setGeometry(termX, termY, termWidth, termHeight);
-
-    // Pop out the terminal window automatically on startup
-    terminalView->show();
-    terminalView->raise();
-
-    QObject::connect(engine, &RoomEngine::debugTerminalVisibleChanged, [engine, terminalView]() {
-        if (engine->debugTerminalVisible()) {
-            terminalView->show();
-            terminalView->raise();
-            terminalView->requestActivate();
-        } else {
-            terminalView->hide();
-        }
+    // Keep existing automation target names working with the unified window.
+    QObject::connect(engine, &RoomEngine::requestWindowMinimize, [mainView](const QString &target) {
+        if (target == "main" || target == "tv" || target == "monitor" || target == "both")
+            mainView->showMinimized();
     });
 
-    // Connect Window Controls from RoomEngine
-    QObject::connect(engine, &RoomEngine::requestWindowMinimize, [&app, tvView, controllerView](const QString &target) {
-        if (target == "tv" || target == "both") {
-            tvView->showMinimized();
-        }
-        if (target == "monitor" || target == "both") {
-            controllerView->showMinimized();
-        }
+    QObject::connect(engine, &RoomEngine::requestKioskMode, [mainView](bool enabled) {
+        if (enabled) mainView->showFullScreen(); else mainView->showNormal();
     });
 
-    QObject::connect(engine, &RoomEngine::requestKioskMode, [tvView, controllerView](bool enabled) {
-        if (enabled) {
-            tvView->showFullScreen();
-            controllerView->showFullScreen();
-        } else {
-            tvView->showNormal();
-            controllerView->showNormal();
-        }
+    QObject::connect(engine, &RoomEngine::requestWindowVisibility, [mainView](const QString &target, bool visible) {
+        if (target == "main" || target == "tv" || target == "monitor" || target == "both")
+            mainView->setVisible(visible);
     });
 
-    QObject::connect(engine, &RoomEngine::requestWindowVisibility, [tvView, controllerView](const QString &target, bool visible) {
-        if (target == "tv") {
-            if (visible) tvView->show(); else tvView->hide();
-        } else if (target == "monitor") {
-            if (visible) controllerView->show(); else controllerView->hide();
-        }
-    });
-
-    QObject::connect(&app, &QGuiApplication::aboutToQuit, [engine, tvView, controllerView, terminalView]() {
+    QObject::connect(&app, &QGuiApplication::aboutToQuit, [engine, mainView]() {
         engine->setVideoProvider(nullptr);
-        tvView->close();
-        controllerView->close();
-        terminalView->close();
-        delete tvView;
-        delete controllerView;
-        delete terminalView;
+        mainView->close();
+        delete mainView;
     });
 
-    return app.exec();
+    qInfo() << "[OpenRoom] Single main window ready; backend:" << engine->backendMode();
+    QTimer::singleShot(0, &deviceDiagnostics, &DeviceDiagnostics::refreshSupport);
+    const int result = app.exec();
+    qInfo() << "[OpenRoom] Event loop stopped; exit code:" << result;
+    return result;
 }
