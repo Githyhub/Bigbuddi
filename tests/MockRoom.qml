@@ -25,6 +25,11 @@ QtObject {
     property bool pairingSupported: false
     property bool meetingSdkCredentialsStored: false
     property string meetingSdkCredentialStatus: "Credentials not stored"
+    property bool oauthCredentialsStored: false
+    property bool oauthAuthorized: false
+    property string oauthStatus: "OAuth credentials not stored"
+    property string oauthVerificationUrl: ""
+    property string oauthUserCode: ""
     property bool kioskMode: false
     property bool tvWindowVisible: true
     property bool monitorWindowVisible: true
@@ -40,11 +45,17 @@ QtObject {
     property string joinedPasscode: ""
     property int leaveCalls: 0
     property int endCalls: 0
+    property int oauthSaveCalls: 0
+    property int oauthAuthorizeCalls: 0
+    property int oauthClearCalls: 0
     function joinMeeting(id, passcode) { joinedId = id; joinedPasscode = passcode; return joinAccepted }
     function pairWithActivationCode() { return true }
     function authenticateMeetingSdk() { return true }
     function saveMeetingSdkCredentials() { return true }
     function clearMeetingSdkCredentials() { return true }
+    function saveOAuthCredentials() { oauthSaveCalls++; return true }
+    function clearOAuthCredentials() { oauthClearCalls++; return true }
+    function startOAuthDeviceAuthorization() { oauthAuthorizeCalls++; return true }
     function unpairRoom() { return true }
     function startInstantMeeting() { return true }
     function leaveMeeting() { leaveCalls++; return true }

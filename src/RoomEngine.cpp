@@ -27,6 +27,8 @@ RoomEngine::RoomEngine(QObject *parent)
 #ifdef USE_MEETING_SDK_BACKEND
     connect(m_zrcAdapter, &RoomBackendAdapter::credentialsStateChanged,
             this, &RoomEngine::onMeetingSdkCredentialsStateChanged);
+    connect(m_zrcAdapter, &RoomBackendAdapter::oauthStateChanged,
+            this, &RoomEngine::onOAuthStateChanged);
     connect(m_zrcAdapter, &RoomBackendAdapter::participantsChanged,
             this, &RoomEngine::onParticipantsChanged);
     connect(m_zrcAdapter, &RoomBackendAdapter::participantVideoStatusChanged,
@@ -194,6 +196,37 @@ bool RoomEngine::clearMeetingSdkCredentials()
     m_meetingSdkCredentialStatus = QStringLiteral("Removing stored credentials…");
     emit meetingSdkCredentialsChanged();
     return m_zrcAdapter->clearCredentials();
+#else
+    return false;
+#endif
+}
+
+bool RoomEngine::saveOAuthCredentials(const QString &clientId, const QString &clientSecret)
+{
+#ifdef USE_MEETING_SDK_BACKEND
+    m_oauthStatus = QStringLiteral("Saving OAuth credentials to Ubuntu Keyring…");
+    emit oauthStateChanged();
+    return m_zrcAdapter->saveOAuthCredentials(clientId, clientSecret);
+#else
+    Q_UNUSED(clientId)
+    Q_UNUSED(clientSecret)
+    return false;
+#endif
+}
+
+bool RoomEngine::clearOAuthCredentials()
+{
+#ifdef USE_MEETING_SDK_BACKEND
+    return m_zrcAdapter->clearOAuthCredentials();
+#else
+    return false;
+#endif
+}
+
+bool RoomEngine::startOAuthDeviceAuthorization()
+{
+#ifdef USE_MEETING_SDK_BACKEND
+    return m_zrcAdapter->startOAuthDeviceAuthorization();
 #else
     return false;
 #endif
@@ -436,6 +469,20 @@ void RoomEngine::onMeetingSdkCredentialsStateChanged(bool stored, const QString 
     m_meetingSdkCredentialsStored = stored;
     m_meetingSdkCredentialStatus = message;
     emit meetingSdkCredentialsChanged();
+}
+
+void RoomEngine::onOAuthStateChanged(bool configured,
+                                     bool authorized,
+                                     const QString &message,
+                                     const QString &verificationUrl,
+                                     const QString &userCode)
+{
+    m_oauthCredentialsStored = configured;
+    m_oauthAuthorized = authorized;
+    m_oauthStatus = message;
+    m_oauthVerificationUrl = verificationUrl;
+    m_oauthUserCode = userCode;
+    emit oauthStateChanged();
 }
 
 void RoomEngine::onParticipantsChanged(const QVariantList &participants)

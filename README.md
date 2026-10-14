@@ -91,6 +91,12 @@ In **Join meeting**, enter the meeting number and optional passcode in their sep
 
 OpenRoom renders remote participant cameras through the native Linux Meeting SDK raw-data interface. Zoom requires the appliance to be the host or co-host, receive local-recording permission from the host, or join with a valid app privilege token before raw frames are delivered. OpenRoom retries when that privilege changes and uses the received frames only for the on-screen gallery; it does not write a recording file.
 
+### Public OAuth local-recording token
+
+The experimental `oauth-recording-token` branch can obtain the app privilege token from a public Zoom General OAuth app. In the app configuration, enable **Use App on Device** and add `meeting:read:local_recording_token` for user-level access or `meeting:read:local_recording_token:admin` for account-level access. The authorizing Zoom user must be the meeting host or an account admin with access to that meeting, and local recording must be enabled for the meeting.
+
+In **SDK Status**, save the OAuth Client ID and Client Secret, then choose **Authorize this device with Zoom** and follow the displayed link and code. The secret and rotating refresh token are stored in Ubuntu Keyring. Access tokens and meeting-specific local-recording tokens remain in memory only. Immediately before a join, OpenRoom refreshes OAuth if needed, requests `GET /v2/meetings/{meetingId}/jointoken/local_recording`, and passes the returned value through `withoutloginuserJoin.app_privilege_token`. If OAuth has not been configured or Zoom rejects the request, OpenRoom still joins normally and waits for the host to grant local-recording permission.
+
 Storing a Client Secret on an endpoint is appropriate only for a controlled development or dedicated appliance deployment. A production multi-user application should obtain short-lived JWTs from a trusted backend instead.
 
 OpenRoom writes credential-safe runtime diagnostics to `~/.local/state/openroom/openroom.log` in addition to the launching terminal. Authentication logs include JWT claim presence and timing, the synchronous SDK return, the asynchronous Zoom callback, and readable result names; token contents, Client IDs, meeting numbers, passcodes, and secrets are never logged. Follow the log live with:

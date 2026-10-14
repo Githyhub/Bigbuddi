@@ -47,6 +47,11 @@ class RoomEngine : public QObject
     Q_PROPERTY(bool pairingSupported READ pairingSupported CONSTANT)
     Q_PROPERTY(bool meetingSdkCredentialsStored READ meetingSdkCredentialsStored NOTIFY meetingSdkCredentialsChanged)
     Q_PROPERTY(QString meetingSdkCredentialStatus READ meetingSdkCredentialStatus NOTIFY meetingSdkCredentialsChanged)
+    Q_PROPERTY(bool oauthCredentialsStored READ oauthCredentialsStored NOTIFY oauthStateChanged)
+    Q_PROPERTY(bool oauthAuthorized READ oauthAuthorized NOTIFY oauthStateChanged)
+    Q_PROPERTY(QString oauthStatus READ oauthStatus NOTIFY oauthStateChanged)
+    Q_PROPERTY(QString oauthVerificationUrl READ oauthVerificationUrl NOTIFY oauthStateChanged)
+    Q_PROPERTY(QString oauthUserCode READ oauthUserCode NOTIFY oauthStateChanged)
     Q_PROPERTY(bool kioskMode READ kioskMode WRITE setKioskMode NOTIFY kioskModeChanged)
     Q_PROPERTY(bool tvWindowVisible READ tvWindowVisible WRITE setTvWindowVisible NOTIFY tvWindowVisibleChanged)
     Q_PROPERTY(bool monitorWindowVisible READ monitorWindowVisible WRITE setMonitorWindowVisible NOTIFY monitorWindowVisibleChanged)
@@ -103,6 +108,11 @@ public:
     bool whiteboardActive() const { return m_whiteboardActive; }
     bool meetingSdkCredentialsStored() const { return m_meetingSdkCredentialsStored; }
     QString meetingSdkCredentialStatus() const { return m_meetingSdkCredentialStatus; }
+    bool oauthCredentialsStored() const { return m_oauthCredentialsStored; }
+    bool oauthAuthorized() const { return m_oauthAuthorized; }
+    QString oauthStatus() const { return m_oauthStatus; }
+    QString oauthVerificationUrl() const { return m_oauthVerificationUrl; }
+    QString oauthUserCode() const { return m_oauthUserCode; }
 
     // Property Setters
     void setRoomName(const QString &name);
@@ -119,6 +129,9 @@ public:
     Q_INVOKABLE bool authenticateMeetingSdk(const QString &jwt);
     Q_INVOKABLE bool saveMeetingSdkCredentials(const QString &clientId, const QString &clientSecret);
     Q_INVOKABLE bool clearMeetingSdkCredentials();
+    Q_INVOKABLE bool saveOAuthCredentials(const QString &clientId, const QString &clientSecret);
+    Q_INVOKABLE bool clearOAuthCredentials();
+    Q_INVOKABLE bool startOAuthDeviceAuthorization();
     Q_INVOKABLE bool unpairRoom();
     Q_INVOKABLE bool startInstantMeeting();
     Q_INVOKABLE bool joinMeeting(const QString &meetingId, const QString &passcode = "");
@@ -170,6 +183,7 @@ signals:
     void backgroundImageChanged();
     void whiteboardActiveChanged();
     void meetingSdkCredentialsChanged();
+    void oauthStateChanged();
 
     // App Level Signals
     void reactionReceived(const QString &emoji);
@@ -188,6 +202,11 @@ private slots:
     void onVideoStatusChanged(bool isMuted);
 #ifdef USE_MEETING_SDK_BACKEND
     void onMeetingSdkCredentialsStateChanged(bool stored, const QString &message);
+    void onOAuthStateChanged(bool configured,
+                             bool authorized,
+                             const QString &message,
+                             const QString &verificationUrl,
+                             const QString &userCode);
     void onParticipantsChanged(const QVariantList &participants);
     void onVideoFrameReady(quint32 userId, const QImage &frame);
 #endif
@@ -227,6 +246,11 @@ private:
     bool m_whiteboardActive = false;
     bool m_meetingSdkCredentialsStored = false;
     QString m_meetingSdkCredentialStatus = QStringLiteral("Checking Ubuntu Keyring…");
+    bool m_oauthCredentialsStored = false;
+    bool m_oauthAuthorized = false;
+    QString m_oauthStatus = QStringLiteral("Checking Ubuntu Keyring…");
+    QString m_oauthVerificationUrl;
+    QString m_oauthUserCode;
 
     QTimer *m_durationTimer = nullptr;
     QTimer *m_micTimer = nullptr;

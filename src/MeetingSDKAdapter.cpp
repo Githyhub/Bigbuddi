@@ -7,10 +7,14 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QMessageAuthenticationCode>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QRegularExpression>
 #include <QSet>
 #include <QSettings>
 #include <QTransform>
+#include <QUrlQuery>
 #include <QVariantMap>
 
 #ifdef USE_NATIVE_MEETING_SDK
@@ -24,6 +28,12 @@ namespace {
 constexpr auto keychainService = "OpenRoom Meeting SDK";
 constexpr auto keychainSecretKey = "client-secret";
 constexpr auto settingsClientIdKey = "meetingSdk/clientId";
+constexpr auto oauthKeychainService = "OpenRoom Zoom OAuth";
+constexpr auto oauthKeychainSecretKey = "client-secret";
+constexpr auto oauthKeychainRefreshTokenKey = "refresh-token";
+constexpr auto oauthSettingsClientIdKey = "oauth/clientId";
+constexpr auto zoomOAuthBaseUrl = "https://zoom.us";
+constexpr auto zoomApiBaseUrl = "https://api.zoom.us";
 
 QByteArray base64Url(const QByteArray &data)
 {
@@ -272,6 +282,10 @@ MeetingSDKAdapter::MeetingSDKAdapter(QObject *parent)
     });
 
 #ifdef USE_NATIVE_MEETING_SDK
+    m_networkManager = new QNetworkAccessManager(this);
+    m_oauthPollTimer.setSingleShot(true);
+    connect(&m_oauthPollTimer, &QTimer::timeout,
+            this, &MeetingSDKAdapter::pollOAuthDeviceToken);
     m_participantRefreshTimer.setInterval(1000);
     connect(&m_participantRefreshTimer, &QTimer::timeout,
             this, &MeetingSDKAdapter::refreshParticipants);
@@ -339,6 +353,7 @@ bool MeetingSDKAdapter::initialize()
     m_initialized = true;
     qInfo() << "[Meeting SDK][Init] Meeting service created; SDK is ready for authentication.";
     loadStoredCredentials();
+    loadStoredOAuthCredentials();
 
     const QString jwt = QString::fromUtf8(qgetenv("OPENROOM_MEETING_SDK_JWT")).trimmed();
     if (jwt.isEmpty()) {
@@ -499,7 +514,449 @@ bool MeetingSDKAdapter::hasStoredCredentials() const
     return !m_clientId.isEmpty() && !m_clientSecret.isEmpty();
 }
 
+bool MeetingSDKAdapter::saveOAuthCredentials(const QString &clientId, const QString &clientSecret)
+{
+#ifndef USE_NATIVE_MEETING_SDK
+    Q_UNUSED(clientId)
+    Q_UNUSED(clientSecret)
+    return false;
+#else
+    const QString normalizedClientId = clientId.trimmed();
+    if (normalizedClientId.isEmpty() || normalizedClientId.size() > 512
+        || clientSecret.isEmpty() || clientSecret.size() > 2048) {
+        setOAuthState(QStringLiteral("Enter a valid OAuth Client ID and Client Secret"));
+        return false;
+    }
+
+    auto *job = new QKeychain::WritePasswordJob(QString::fromLatin1(oauthKeychainService), this);
+    job->setAutoDelete(false);
+    job->setKey(QString::fromLatin1(oauthKeychainSecretKey));
+    job->setTextData(clientSecret);
+    QByteArray secretBytes = clientSecret.toUtf8();
+    connect(job, &QKeychain::Job::finished, this,
+            [this, job, normalizedClientId, secretBytes](QKeychain::Job *) mutable {
+        if (job->error() != QKeychain::NoError) {
+            qWarning().noquote() << "[Zoom OAuth] Keyring save failed:" << job->errorString();
+            setOAuthState(QStringLiteral("Could not save OAuth credentials to Ubuntu Keyring: %1")
+                              .arg(job->errorString()));
+        } else {
+            QSettings settings;
+            settings.setValue(QString::fromLatin1(oauthSettingsClientIdKey), normalizedClientId);
+            settings.sync();
+            if (!m_oauthClientSecret.isEmpty()) {
+                m_oauthClientSecret.fill('\0');
+            }
+            m_oauthClientId = normalizedClientId;
+            m_oauthClientSecret = secretBytes;
+            m_oauthAuthorized = !m_oauthRefreshToken.isEmpty();
+            qInfo() << "[Zoom OAuth] Client credentials stored in Ubuntu Keyring; values are redacted.";
+            setOAuthState(m_oauthAuthorized
+                              ? QStringLiteral("OAuth is authorized and ready")
+                              : QStringLiteral("OAuth credentials saved. Authorize this device with Zoom."));
+        }
+        secretBytes.fill('\0');
+        job->deleteLater();
+    });
+    job->start();
+    setOAuthState(QStringLiteral("Saving OAuth credentials to Ubuntu Keyring…"));
+    return true;
+#endif
+}
+
+bool MeetingSDKAdapter::clearOAuthCredentials()
+{
+#ifndef USE_NATIVE_MEETING_SDK
+    return false;
+#else
+    m_oauthPollTimer.stop();
+    m_oauthRequestPending = false;
+    m_joinWaitingForOAuth = false;
+    clearTransientOAuthTokens();
+
+    auto *secretJob = new QKeychain::DeletePasswordJob(QString::fromLatin1(oauthKeychainService), this);
+    secretJob->setAutoDelete(false);
+    secretJob->setKey(QString::fromLatin1(oauthKeychainSecretKey));
+    connect(secretJob, &QKeychain::Job::finished, this, [this, secretJob](QKeychain::Job *) {
+        if (secretJob->error() != QKeychain::NoError && secretJob->error() != QKeychain::EntryNotFound) {
+            setOAuthState(QStringLiteral("Could not remove OAuth credentials: %1")
+                              .arg(secretJob->errorString()));
+            secretJob->deleteLater();
+            return;
+        }
+        secretJob->deleteLater();
+
+        auto *refreshJob = new QKeychain::DeletePasswordJob(QString::fromLatin1(oauthKeychainService), this);
+        refreshJob->setAutoDelete(false);
+        refreshJob->setKey(QString::fromLatin1(oauthKeychainRefreshTokenKey));
+        connect(refreshJob, &QKeychain::Job::finished, this, [this, refreshJob](QKeychain::Job *) {
+            if (refreshJob->error() != QKeychain::NoError && refreshJob->error() != QKeychain::EntryNotFound) {
+                setOAuthState(QStringLiteral("Could not remove OAuth authorization: %1")
+                                  .arg(refreshJob->errorString()));
+            } else {
+                QSettings settings;
+                settings.remove(QString::fromLatin1(oauthSettingsClientIdKey));
+                settings.sync();
+                m_oauthClientId.clear();
+                if (!m_oauthClientSecret.isEmpty()) m_oauthClientSecret.fill('\0');
+                if (!m_oauthRefreshToken.isEmpty()) m_oauthRefreshToken.fill('\0');
+                m_oauthClientSecret.clear();
+                m_oauthRefreshToken.clear();
+                m_oauthAuthorized = false;
+                setOAuthState(QStringLiteral("Stored OAuth credentials removed"));
+            }
+            refreshJob->deleteLater();
+        });
+        refreshJob->start();
+    });
+    secretJob->start();
+    setOAuthState(QStringLiteral("Removing stored OAuth credentials…"));
+    return true;
+#endif
+}
+
+bool MeetingSDKAdapter::startOAuthDeviceAuthorization()
+{
+#ifndef USE_NATIVE_MEETING_SDK
+    return false;
+#else
+    if (!hasStoredOAuthCredentials() || !m_networkManager || m_oauthRequestPending) {
+        setOAuthState(hasStoredOAuthCredentials()
+                          ? QStringLiteral("An OAuth request is already in progress")
+                          : QStringLiteral("Save OAuth credentials before authorizing this device"));
+        return false;
+    }
+    beginOAuthDeviceCodeRequest();
+    return true;
+#endif
+}
+
+bool MeetingSDKAdapter::hasStoredOAuthCredentials() const
+{
 #ifdef USE_NATIVE_MEETING_SDK
+    return !m_oauthClientId.isEmpty() && !m_oauthClientSecret.isEmpty();
+#else
+    return false;
+#endif
+}
+
+#ifdef USE_NATIVE_MEETING_SDK
+
+void MeetingSDKAdapter::setOAuthState(const QString &message)
+{
+    m_oauthStatus = message;
+    emit oauthStateChanged(hasStoredOAuthCredentials(), m_oauthAuthorized,
+                           m_oauthStatus, m_oauthVerificationUrl, m_oauthUserCode);
+}
+
+void MeetingSDKAdapter::setOAuthState(const QString &message,
+                                      const QString &verificationUrl,
+                                      const QString &userCode)
+{
+    m_oauthStatus = message;
+    m_oauthVerificationUrl = verificationUrl;
+    m_oauthUserCode = userCode;
+    emit oauthStateChanged(hasStoredOAuthCredentials(), m_oauthAuthorized,
+                           m_oauthStatus, m_oauthVerificationUrl, m_oauthUserCode);
+}
+
+void MeetingSDKAdapter::loadStoredOAuthCredentials()
+{
+    if (m_oauthCredentialsLoading) return;
+    m_oauthCredentialsLoading = true;
+    const QString storedClientId = QSettings().value(QString::fromLatin1(oauthSettingsClientIdKey))
+                                       .toString().trimmed();
+    if (storedClientId.isEmpty()) {
+        m_oauthCredentialsLoading = false;
+        setOAuthState(QStringLiteral("No OAuth credentials saved"), QString(), QString());
+        return;
+    }
+
+    auto *job = new QKeychain::ReadPasswordJob(QString::fromLatin1(oauthKeychainService), this);
+    job->setAutoDelete(false);
+    job->setKey(QString::fromLatin1(oauthKeychainSecretKey));
+    connect(job, &QKeychain::Job::finished, this, [this, job, storedClientId](QKeychain::Job *) {
+        if (job->error() == QKeychain::NoError && !job->textData().isEmpty()) {
+            m_oauthClientId = storedClientId;
+            m_oauthClientSecret = job->textData().toUtf8();
+            loadStoredOAuthRefreshToken();
+        } else {
+            m_oauthCredentialsLoading = false;
+            setOAuthState(job->error() == QKeychain::EntryNotFound
+                              ? QStringLiteral("No OAuth credentials saved")
+                              : QStringLiteral("Could not read OAuth credentials from Ubuntu Keyring: %1")
+                                    .arg(job->errorString()),
+                          QString(), QString());
+        }
+        job->deleteLater();
+    });
+    job->start();
+}
+
+void MeetingSDKAdapter::loadStoredOAuthRefreshToken()
+{
+    auto *job = new QKeychain::ReadPasswordJob(QString::fromLatin1(oauthKeychainService), this);
+    job->setAutoDelete(false);
+    job->setKey(QString::fromLatin1(oauthKeychainRefreshTokenKey));
+    connect(job, &QKeychain::Job::finished, this, [this, job](QKeychain::Job *) {
+        m_oauthCredentialsLoading = false;
+        if (job->error() == QKeychain::NoError && !job->textData().isEmpty()) {
+            m_oauthRefreshToken = job->textData().toUtf8();
+            m_oauthAuthorized = true;
+            setOAuthState(QStringLiteral("OAuth authorization loaded securely"));
+        } else if (job->error() == QKeychain::EntryNotFound) {
+            m_oauthAuthorized = false;
+            setOAuthState(QStringLiteral("OAuth credentials loaded. Authorize this device with Zoom."));
+        } else {
+            m_oauthAuthorized = false;
+            setOAuthState(QStringLiteral("Could not read OAuth authorization from Ubuntu Keyring: %1")
+                              .arg(job->errorString()));
+        }
+        job->deleteLater();
+    });
+    job->start();
+}
+
+static QNetworkRequest zoomOAuthRequest(const QUrl &url,
+                                        const QString &clientId,
+                                        const QByteArray &clientSecret)
+{
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
+    request.setRawHeader("Accept", "application/json");
+    request.setRawHeader("Authorization", "Basic " + (clientId.toUtf8() + ':' + clientSecret).toBase64());
+    return request;
+}
+
+void MeetingSDKAdapter::beginOAuthDeviceCodeRequest()
+{
+    QUrl url(QString::fromLatin1(zoomOAuthBaseUrl) + QStringLiteral("/oauth/devicecode"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("client_id"), m_oauthClientId);
+    url.setQuery(query);
+    m_oauthRequestPending = true;
+    setOAuthState(QStringLiteral("Requesting a Zoom authorization code…"), QString(), QString());
+    auto *reply = m_networkManager->post(zoomOAuthRequest(url, m_oauthClientId, m_oauthClientSecret), QByteArray());
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        m_oauthRequestPending = false;
+        const QJsonObject object = QJsonDocument::fromJson(reply->readAll()).object();
+        if (reply->error() != QNetworkReply::NoError || object.value(QStringLiteral("device_code")).toString().isEmpty()) {
+            const QString detail = object.value(QStringLiteral("reason")).toString(
+                object.value(QStringLiteral("error")).toString(reply->errorString()));
+            setOAuthState(QStringLiteral("Zoom device authorization could not start: %1").arg(detail),
+                          QString(), QString());
+            reply->deleteLater();
+            return;
+        }
+        m_oauthDeviceCode = object.value(QStringLiteral("device_code")).toString().toUtf8();
+        m_oauthUserCode = object.value(QStringLiteral("user_code")).toString();
+        m_oauthVerificationUrl = object.value(QStringLiteral("verification_uri_complete")).toString();
+        if (m_oauthVerificationUrl.isEmpty()) {
+            m_oauthVerificationUrl = object.value(QStringLiteral("verification_uri")).toString();
+        }
+        m_oauthPollIntervalSeconds = qMax(5, object.value(QStringLiteral("interval")).toInt(5));
+        m_oauthDeviceCodeExpiresAt = QDateTime::currentSecsSinceEpoch()
+            + qMax(60, object.value(QStringLiteral("expires_in")).toInt(900));
+        setOAuthState(QStringLiteral("Open the Zoom link and approve this device"),
+                      m_oauthVerificationUrl, m_oauthUserCode);
+        m_oauthPollTimer.start(m_oauthPollIntervalSeconds * 1000);
+        reply->deleteLater();
+    });
+}
+
+void MeetingSDKAdapter::pollOAuthDeviceToken()
+{
+    if (m_oauthDeviceCode.isEmpty() || m_oauthRequestPending) return;
+    if (QDateTime::currentSecsSinceEpoch() >= m_oauthDeviceCodeExpiresAt) {
+        m_oauthDeviceCode.fill('\0');
+        m_oauthDeviceCode.clear();
+        setOAuthState(QStringLiteral("Zoom authorization code expired. Start authorization again."),
+                      QString(), QString());
+        return;
+    }
+    QUrl url(QString::fromLatin1(zoomOAuthBaseUrl) + QStringLiteral("/oauth/token"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("grant_type"),
+                       QStringLiteral("urn:ietf:params:oauth:grant-type:device_code"));
+    query.addQueryItem(QStringLiteral("device_code"), QString::fromUtf8(m_oauthDeviceCode));
+    url.setQuery(query);
+    m_oauthRequestPending = true;
+    auto *reply = m_networkManager->post(zoomOAuthRequest(url, m_oauthClientId, m_oauthClientSecret), QByteArray());
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        m_oauthRequestPending = false;
+        if (reply->error() != QNetworkReply::NoError) {
+            const QJsonObject object = QJsonDocument::fromJson(reply->readAll()).object();
+            const QString error = object.value(QStringLiteral("error")).toString();
+            if (error == QStringLiteral("authorization_pending")) {
+                setOAuthState(QStringLiteral("Waiting for Zoom authorization…"));
+                m_oauthPollTimer.start(m_oauthPollIntervalSeconds * 1000);
+            } else if (error == QStringLiteral("slow_down")) {
+                m_oauthPollIntervalSeconds += 5;
+                setOAuthState(QStringLiteral("Waiting for Zoom authorization…"));
+                m_oauthPollTimer.start(m_oauthPollIntervalSeconds * 1000);
+            } else {
+                const QString detail = object.value(QStringLiteral("reason")).toString(
+                    error.isEmpty() ? reply->errorString() : error);
+                setOAuthState(QStringLiteral("Zoom authorization failed: %1").arg(detail));
+            }
+            reply->deleteLater();
+            return;
+        }
+        handleOAuthTokenReply(reply, false);
+    });
+}
+
+void MeetingSDKAdapter::refreshOAuthAccessToken()
+{
+    if (m_oauthRefreshToken.isEmpty() || m_oauthRequestPending) {
+        if (m_joinWaitingForOAuth) {
+            m_joinWaitingForOAuth = false;
+            submitPendingJoin();
+        }
+        return;
+    }
+    QUrl url(QString::fromLatin1(zoomOAuthBaseUrl) + QStringLiteral("/oauth/token"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("grant_type"), QStringLiteral("refresh_token"));
+    query.addQueryItem(QStringLiteral("refresh_token"), QString::fromUtf8(m_oauthRefreshToken));
+    url.setQuery(query);
+    m_oauthRequestPending = true;
+    setOAuthState(QStringLiteral("Refreshing Zoom authorization…"));
+    auto *reply = m_networkManager->post(zoomOAuthRequest(url, m_oauthClientId, m_oauthClientSecret), QByteArray());
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        m_oauthRequestPending = false;
+        handleOAuthTokenReply(reply, true);
+    });
+}
+
+void MeetingSDKAdapter::handleOAuthTokenReply(QNetworkReply *reply, bool refreshGrant)
+{
+    const QJsonObject object = QJsonDocument::fromJson(reply->readAll()).object();
+    const QByteArray accessToken = object.value(QStringLiteral("access_token")).toString().toUtf8();
+    if (reply->error() != QNetworkReply::NoError || accessToken.isEmpty()) {
+        const QString detail = object.value(QStringLiteral("reason")).toString(
+            object.value(QStringLiteral("error")).toString(reply->errorString()));
+        if (refreshGrant) {
+            m_oauthAuthorized = false;
+            setOAuthState(QStringLiteral("OAuth authorization expired. Authorize this device again: %1").arg(detail));
+        } else {
+            setOAuthState(QStringLiteral("Zoom authorization failed: %1").arg(detail));
+        }
+        reply->deleteLater();
+        if (m_joinWaitingForOAuth) {
+            m_joinWaitingForOAuth = false;
+            submitPendingJoin();
+        }
+        return;
+    }
+    if (!m_oauthAccessToken.isEmpty()) m_oauthAccessToken.fill('\0');
+    m_oauthAccessToken = accessToken;
+    m_oauthAccessTokenExpiresAt = QDateTime::currentSecsSinceEpoch()
+        + qMax(60, object.value(QStringLiteral("expires_in")).toInt(3600));
+    const QByteArray refreshToken = object.value(QStringLiteral("refresh_token")).toString().toUtf8();
+    if (!refreshToken.isEmpty()) saveOAuthRefreshToken(refreshToken);
+    m_oauthAuthorized = true;
+    m_oauthPollTimer.stop();
+    if (!m_oauthDeviceCode.isEmpty()) m_oauthDeviceCode.fill('\0');
+    m_oauthDeviceCode.clear();
+    setOAuthState(QStringLiteral("OAuth is authorized and ready"), QString(), QString());
+    reply->deleteLater();
+    if (m_joinWaitingForOAuth) requestLocalRecordingJoinToken();
+}
+
+void MeetingSDKAdapter::saveOAuthRefreshToken(const QByteArray &refreshToken)
+{
+    auto *job = new QKeychain::WritePasswordJob(QString::fromLatin1(oauthKeychainService), this);
+    job->setAutoDelete(false);
+    job->setKey(QString::fromLatin1(oauthKeychainRefreshTokenKey));
+    job->setTextData(QString::fromUtf8(refreshToken));
+    QByteArray tokenCopy = refreshToken;
+    connect(job, &QKeychain::Job::finished, this, [this, job, tokenCopy](QKeychain::Job *) mutable {
+        if (job->error() == QKeychain::NoError) {
+            if (!m_oauthRefreshToken.isEmpty()) m_oauthRefreshToken.fill('\0');
+            m_oauthRefreshToken = tokenCopy;
+            qInfo() << "[Zoom OAuth] Rotated refresh token saved in Ubuntu Keyring; value is redacted.";
+        } else {
+            qWarning().noquote() << "[Zoom OAuth] Could not save refresh token:" << job->errorString();
+            setOAuthState(QStringLiteral("Authorized, but the refresh token could not be saved: %1")
+                              .arg(job->errorString()));
+        }
+        tokenCopy.fill('\0');
+        job->deleteLater();
+    });
+    job->start();
+}
+
+void MeetingSDKAdapter::continuePendingJoinWithOAuth()
+{
+    if (!hasStoredOAuthCredentials()) {
+        submitPendingJoin();
+        return;
+    }
+    if (m_oauthRequestPending) {
+        setOAuthState(QStringLiteral("OAuth authorization is busy; joining normally this time"));
+        submitPendingJoin();
+        return;
+    }
+    m_joinWaitingForOAuth = true;
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    if (!m_oauthAccessToken.isEmpty() && m_oauthAccessTokenExpiresAt > now + 30) {
+        requestLocalRecordingJoinToken();
+    } else if (!m_oauthRefreshToken.isEmpty()) {
+        refreshOAuthAccessToken();
+    } else {
+        m_joinWaitingForOAuth = false;
+        setOAuthState(QStringLiteral("Authorize OAuth to join with automatic recording permission"));
+        submitPendingJoin();
+    }
+}
+
+void MeetingSDKAdapter::requestLocalRecordingJoinToken()
+{
+    if (!m_joinWaitingForOAuth || m_oauthAccessToken.isEmpty() || m_oauthRequestPending) return;
+    const QString encodedMeeting = QString::fromLatin1(QUrl::toPercentEncoding(m_pendingMeetingId));
+    QNetworkRequest request {QUrl(QString::fromLatin1(zoomApiBaseUrl)
+                                  + QStringLiteral("/v2/meetings/") + encodedMeeting
+                                  + QStringLiteral("/jointoken/local_recording"))};
+    request.setRawHeader("Accept", "application/json");
+    request.setRawHeader("Authorization", "Bearer " + m_oauthAccessToken);
+    m_oauthRequestPending = true;
+    setOAuthState(QStringLiteral("Requesting local-recording permission for this meeting…"));
+    auto *reply = m_networkManager->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        m_oauthRequestPending = false;
+        const QJsonObject object = QJsonDocument::fromJson(reply->readAll()).object();
+        QByteArray token = object.value(QStringLiteral("token")).toString().toUtf8();
+        if (token.isEmpty()) token = object.value(QStringLiteral("join_token")).toString().toUtf8();
+        if (token.isEmpty()) token = object.value(QStringLiteral("local_recording_token")).toString().toUtf8();
+        if (reply->error() == QNetworkReply::NoError && !token.isEmpty()) {
+            if (!m_pendingAppPrivilegeToken.isEmpty()) m_pendingAppPrivilegeToken.fill('\0');
+            m_pendingAppPrivilegeToken = token;
+            setOAuthState(QStringLiteral("Local-recording join permission acquired"));
+            qInfo() << "[Zoom OAuth] Local-recording join token acquired; value is redacted.";
+        } else {
+            const QString detail = object.value(QStringLiteral("message")).toString(
+                object.value(QStringLiteral("reason")).toString(reply->errorString()));
+            setOAuthState(QStringLiteral("Could not get automatic recording permission; joining normally: %1")
+                              .arg(detail));
+        }
+        token.fill('\0');
+        reply->deleteLater();
+        m_joinWaitingForOAuth = false;
+        submitPendingJoin();
+    });
+}
+
+void MeetingSDKAdapter::clearTransientOAuthTokens()
+{
+    for (QByteArray *value : {&m_oauthAccessToken, &m_oauthDeviceCode, &m_pendingAppPrivilegeToken}) {
+        if (!value->isEmpty()) value->fill('\0');
+        value->clear();
+    }
+    m_oauthAccessTokenExpiresAt = 0;
+    m_oauthDeviceCodeExpiresAt = 0;
+    m_oauthVerificationUrl.clear();
+    m_oauthUserCode.clear();
+}
 
 void MeetingSDKAdapter::loadStoredCredentials()
 {
@@ -578,24 +1035,29 @@ QString MeetingSDKAdapter::generateMeetingJwt(const QString &meetingId) const
 void MeetingSDKAdapter::shutdown()
 {
 #ifdef USE_NATIVE_MEETING_SDK
+    m_oauthPollTimer.stop();
+    m_oauthRequestPending = false;
+    m_joinWaitingForOAuth = false;
+    clearTransientOAuthTokens();
     if (!m_initialized) {
-        return;
-    }
-    clearMeetingData();
-    if (m_meetingService) {
-        if (auto *recording = m_meetingService->GetMeetingRecordingController()) {
-            recording->SetEvent(nullptr);
+        // Continue below so credentials already loaded from the keyring are wiped.
+    } else {
+        clearMeetingData();
+        if (m_meetingService) {
+            if (auto *recording = m_meetingService->GetMeetingRecordingController()) {
+                recording->SetEvent(nullptr);
+            }
+            m_meetingService->SetEvent(nullptr);
+            ZOOMSDK::DestroyMeetingService(m_meetingService);
+            m_meetingService = nullptr;
         }
-        m_meetingService->SetEvent(nullptr);
-        ZOOMSDK::DestroyMeetingService(m_meetingService);
-        m_meetingService = nullptr;
+        if (m_authService) {
+            m_authService->SetEvent(nullptr);
+            ZOOMSDK::DestroyAuthService(m_authService);
+            m_authService = nullptr;
+        }
+        ZOOMSDK::CleanUPSDK();
     }
-    if (m_authService) {
-        m_authService->SetEvent(nullptr);
-        ZOOMSDK::DestroyAuthService(m_authService);
-        m_authService = nullptr;
-    }
-    ZOOMSDK::CleanUPSDK();
 #endif
     m_initialized = false;
     m_authenticated = false;
@@ -612,6 +1074,14 @@ void MeetingSDKAdapter::shutdown()
         m_clientSecret.clear();
     }
     m_clientId.clear();
+#ifdef USE_NATIVE_MEETING_SDK
+    if (!m_oauthClientSecret.isEmpty()) m_oauthClientSecret.fill('\0');
+    if (!m_oauthRefreshToken.isEmpty()) m_oauthRefreshToken.fill('\0');
+    m_oauthClientSecret.clear();
+    m_oauthRefreshToken.clear();
+    m_oauthClientId.clear();
+    m_oauthAuthorized = false;
+#endif
 }
 
 bool MeetingSDKAdapter::pairWithActivationCode(const QString &)
@@ -643,6 +1113,10 @@ bool MeetingSDKAdapter::joinMeeting(const QString &meetingId, const QString &pas
 #else
     if (!m_initialized || !m_meetingService || m_inMeeting) {
         qWarning() << "[Meeting SDK] Join rejected: SDK is unavailable or already in a meeting.";
+        return false;
+    }
+    if (m_joinWaitingForOAuth) {
+        qWarning() << "[Meeting SDK][Join] Join rejected: a recording-permission request is already pending.";
         return false;
     }
 
@@ -686,7 +1160,8 @@ bool MeetingSDKAdapter::joinMeeting(const QString &meetingId, const QString &pas
         return true;
     }
 
-    return submitPendingJoin();
+    continuePendingJoinWithOAuth();
+    return true;
 #endif
 }
 
@@ -712,6 +1187,9 @@ bool MeetingSDKAdapter::submitPendingJoin()
     anonymous.psw = passcodeUtf8.constData();
     anonymous.isVideoOff = m_videoMuted;
     anonymous.isAudioOff = m_audioMuted;
+    if (!m_pendingAppPrivilegeToken.isEmpty()) {
+        anonymous.app_privilege_token = m_pendingAppPrivilegeToken.constData();
+    }
 
     const ZOOMSDK::SDKError error = m_meetingService->Join(join);
     qInfo().noquote() << "[Meeting SDK][Join] Join() immediate return:" << sdkErrorText(error)
@@ -719,6 +1197,10 @@ bool MeetingSDKAdapter::submitPendingJoin()
     if (!succeeded(error)) {
         qWarning() << "[Meeting SDK][Join] Join failed:" << sdkErrorText(error);
         m_pendingPasscode.clear();
+        if (!m_pendingAppPrivilegeToken.isEmpty()) {
+            m_pendingAppPrivilegeToken.fill('\0');
+            m_pendingAppPrivilegeToken.clear();
+        }
         return false;
     }
     qInfo() << "[Meeting SDK][Join] Authenticated join request accepted; meeting number and passcode are redacted.";
@@ -1043,7 +1525,7 @@ void MeetingSDKAdapter::onAuthenticationReturn(ZOOMSDK::AuthResult result)
         m_joinAfterAuthentication = false;
         if (m_authenticated) {
             qInfo() << "[Meeting SDK][Join] Authentication succeeded; continuing the queued meeting join.";
-            QTimer::singleShot(0, this, [this]() { submitPendingJoin(); });
+            QTimer::singleShot(0, this, [this]() { continuePendingJoinWithOAuth(); });
         } else {
             qWarning() << "[Meeting SDK][Join] Queued meeting join cancelled because authentication failed.";
             m_pendingPasscode.clear();
@@ -1063,6 +1545,14 @@ void MeetingSDKAdapter::onMeetingStatusChanged(ZOOMSDK::MeetingStatus status, in
     qInfo() << "[Meeting SDK][Meeting] Status callback: status=" << static_cast<int>(status)
             << "result=" << result;
     QString state = QStringLiteral("IDLE");
+    if ((status == ZOOMSDK::MEETING_STATUS_INMEETING
+         || status == ZOOMSDK::MEETING_STATUS_FAILED
+         || status == ZOOMSDK::MEETING_STATUS_ENDED)
+        && !m_pendingAppPrivilegeToken.isEmpty()) {
+        m_pendingAppPrivilegeToken.fill('\0');
+        m_pendingAppPrivilegeToken.clear();
+        qInfo() << "[Zoom OAuth] Local-recording join token memory cleared.";
+    }
     if (status == ZOOMSDK::MEETING_STATUS_CONNECTING || status == ZOOMSDK::MEETING_STATUS_RECONNECTING) {
         state = QStringLiteral("CONNECTING");
     } else if (status == ZOOMSDK::MEETING_STATUS_WAITINGFORHOST) {

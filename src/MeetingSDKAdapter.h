@@ -9,6 +9,9 @@
 #include <QTimer>
 #include <QVariantList>
 
+class QNetworkAccessManager;
+class QNetworkReply;
+
 #ifdef USE_NATIVE_MEETING_SDK
 #include "auth_service_interface.h"
 #include "meeting_service_interface.h"
@@ -43,6 +46,10 @@ public:
     bool saveCredentials(const QString &clientId, const QString &clientSecret);
     bool clearCredentials();
     bool hasStoredCredentials() const;
+    bool saveOAuthCredentials(const QString &clientId, const QString &clientSecret);
+    bool clearOAuthCredentials();
+    bool startOAuthDeviceAuthorization();
+    bool hasStoredOAuthCredentials() const;
     // Kept API-compatible with ZRCSDKAdapter so RoomEngine can select either
     // supported Zoom integration at configure time.
     bool pairWithActivationCode(const QString &activationCode);
@@ -63,6 +70,11 @@ signals:
     void audioStatusChanged(bool isMuted);
     void videoStatusChanged(bool isMuted);
     void credentialsStateChanged(bool stored, const QString &message);
+    void oauthStateChanged(bool configured,
+                           bool authorized,
+                           const QString &message,
+                           const QString &verificationUrl,
+                           const QString &userCode);
     void participantsChanged(const QVariantList &participants);
     void videoFrameReady(quint32 userId, const QImage &frame);
     void participantVideoStatusChanged(const QString &message);
@@ -104,6 +116,20 @@ private:
     unsigned int selfUserId() const;
     static QString sdkErrorText(ZOOMSDK::SDKError error);
     void loadStoredCredentials();
+    void loadStoredOAuthCredentials();
+    void loadStoredOAuthRefreshToken();
+    void beginOAuthDeviceCodeRequest();
+    void pollOAuthDeviceToken();
+    void refreshOAuthAccessToken();
+    void requestLocalRecordingJoinToken();
+    void continuePendingJoinWithOAuth();
+    void handleOAuthTokenReply(QNetworkReply *reply, bool refreshGrant);
+    void saveOAuthRefreshToken(const QByteArray &refreshToken);
+    void setOAuthState(const QString &message);
+    void setOAuthState(const QString &message,
+                       const QString &verificationUrl,
+                       const QString &userCode);
+    void clearTransientOAuthTokens();
     QString generateMeetingJwt(const QString &meetingId) const;
     bool submitPendingJoin();
     void refreshParticipants();
@@ -128,6 +154,24 @@ private:
     bool m_rawVideoStarted = false;
     QElapsedTimer m_rawVideoRetryTimer;
     QString m_participantVideoStatus;
+    QNetworkAccessManager *m_networkManager = nullptr;
+    QTimer m_oauthPollTimer;
+    QByteArray m_oauthClientSecret;
+    QByteArray m_oauthRefreshToken;
+    QByteArray m_oauthAccessToken;
+    QByteArray m_oauthDeviceCode;
+    QByteArray m_pendingAppPrivilegeToken;
+    QString m_oauthClientId;
+    QString m_oauthVerificationUrl;
+    QString m_oauthUserCode;
+    QString m_oauthStatus = QStringLiteral("Checking Ubuntu Keyring…");
+    qint64 m_oauthAccessTokenExpiresAt = 0;
+    qint64 m_oauthDeviceCodeExpiresAt = 0;
+    int m_oauthPollIntervalSeconds = 5;
+    bool m_oauthAuthorized = false;
+    bool m_oauthCredentialsLoading = false;
+    bool m_oauthRequestPending = false;
+    bool m_joinWaitingForOAuth = false;
 #endif
 
 private:

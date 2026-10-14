@@ -144,7 +144,7 @@ if(OPENROOM_BACKEND STREQUAL "MEETING" AND NOT USE_NATIVE_MEETING_SDK)
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party/zoom-meeting-sdk/h
     )
-    target_link_libraries(meeting_sdk_native_header_check PRIVATE Qt6::Core)
+    target_link_libraries(meeting_sdk_native_header_check PRIVATE Qt6::Core Qt6::Network)
     target_link_libraries(meeting_sdk_native_header_check PRIVATE Qt6Keychain::Qt6Keychain)
 endif()
 

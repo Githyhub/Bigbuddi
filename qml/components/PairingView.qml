@@ -360,5 +360,179 @@ ScrollView {
                 }
             }
         }
+
+        Rectangle {
+            Layout.fillWidth: true
+            height: !room.oauthCredentialsStored ? 410
+                    : room.oauthVerificationUrl.length > 0 ? 360
+                    : room.oauthAuthorized ? 235 : 285
+            radius: 20
+            color: BrandTheme.cardBg
+            border.color: BrandTheme.borderSlate
+            border.width: 1
+            visible: !room.pairingSupported
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 24
+                spacing: 12
+
+                Text {
+                    text: room.oauthAuthorized
+                          ? "Automatic recording permission ready"
+                          : "OAuth recording permission"
+                    color: BrandTheme.textPrimary
+                    font.pixelSize: 18
+                    font.bold: true
+                }
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: "A public Zoom OAuth app can request the short-lived local-recording join token used for participant video. Add the local recording token read scope and enable Use App on Device."
+                    color: BrandTheme.textSecondary
+                    font.pixelSize: 13
+                }
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 48
+                    radius: 10
+                    color: BrandTheme.midnightBlue
+                    border.color: BrandTheme.borderSlate
+                    visible: !room.oauthCredentialsStored
+
+                    TextInput {
+                        id: oauthClientIdInput
+                        objectName: "oauthClientIdInput"
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        color: BrandTheme.textPrimary
+                        font.pixelSize: 14
+                        selectByMouse: true
+                        clip: true
+                        inputMethodHints: Qt.ImhNoPredictiveText
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "OAuth Client ID"
+                            color: BrandTheme.text
+                            visible: oauthClientIdInput.text.length === 0
+                        }
+                    }
+                }
+                Rectangle {
+                    Layout.fillWidth: true
+                    height: 48
+                    radius: 10
+                    color: BrandTheme.midnightBlue
+                    border.color: BrandTheme.borderSlate
+                    visible: !room.oauthCredentialsStored
+
+                    TextInput {
+                        id: oauthClientSecretInput
+                        objectName: "oauthClientSecretInput"
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        color: BrandTheme.textPrimary
+                        font.pixelSize: 14
+                        echoMode: TextInput.Password
+                        passwordCharacter: "•"
+                        selectByMouse: true
+                        clip: true
+                        inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "OAuth Client Secret"
+                            color: BrandTheme.text
+                            visible: oauthClientSecretInput.text.length === 0
+                        }
+                    }
+                }
+                Button {
+                    id: saveOAuthCredentialsButton
+                    objectName: "saveOAuthCredentialsButton"
+                    Layout.fillWidth: true
+                    implicitHeight: 46
+                    text: "Save OAuth credentials in keyring"
+                    enabled: oauthClientIdInput.text.trim().length > 0
+                             && oauthClientSecretInput.text.length > 0
+                    visible: !room.oauthCredentialsStored
+                    font.bold: true
+                    contentItem: Text {
+                        text: saveOAuthCredentialsButton.text
+                        font: saveOAuthCredentialsButton.font
+                        color: saveOAuthCredentialsButton.enabled ? BrandTheme.primaryText : BrandTheme.text
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: 10
+                        color: saveOAuthCredentialsButton.enabled ? BrandTheme.buttonTint : BrandTheme.fieldTint
+                    }
+                    onClicked: {
+                        if (room.saveOAuthCredentials(oauthClientIdInput.text, oauthClientSecretInput.text)) {
+                            oauthClientIdInput.clear()
+                            oauthClientSecretInput.clear()
+                        }
+                    }
+                }
+                Button {
+                    id: authorizeOAuthButton
+                    objectName: "authorizeOAuthButton"
+                    Layout.fillWidth: true
+                    implicitHeight: 46
+                    text: room.oauthAuthorized ? "Reauthorize with Zoom" : "Authorize this device with Zoom"
+                    visible: room.oauthCredentialsStored && room.oauthVerificationUrl.length === 0
+                    font.bold: true
+                    contentItem: Text {
+                        text: authorizeOAuthButton.text
+                        font: authorizeOAuthButton.font
+                        color: BrandTheme.primaryText
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle { radius: 10; color: BrandTheme.buttonTint }
+                    onClicked: room.startOAuthDeviceAuthorization()
+                }
+                Text {
+                    Layout.fillWidth: true
+                    visible: room.oauthVerificationUrl.length > 0
+                    wrapMode: Text.WrapAnywhere
+                    text: "Open: " + room.oauthVerificationUrl
+                          + (room.oauthUserCode.length > 0 ? "\nCode: " + room.oauthUserCode : "")
+                    color: BrandTheme.zoomBlue
+                    font.pixelSize: 14
+                    font.bold: true
+                }
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: room.oauthStatus
+                    color: room.oauthAuthorized ? BrandTheme.emeraldGreen : BrandTheme.text
+                    font.pixelSize: 12
+                    font.bold: true
+                }
+                Button {
+                    id: removeOAuthCredentialsButton
+                    objectName: "removeOAuthCredentialsButton"
+                    Layout.fillWidth: true
+                    implicitHeight: 40
+                    text: "Remove OAuth credentials and authorization"
+                    visible: room.oauthCredentialsStored
+                    font.bold: true
+                    contentItem: Text {
+                        text: removeOAuthCredentialsButton.text
+                        font: removeOAuthCredentialsButton.font
+                        color: BrandTheme.coralPink
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: 10
+                        color: BrandTheme.fieldTint
+                        border.color: BrandTheme.coralPink
+                    }
+                    onClicked: room.clearOAuthCredentials()
+                }
+            }
+        }
     }
 }
