@@ -52,7 +52,7 @@ UI smoke tests cover the integrated layout at 1920×1080, 1280×720, 800×600, a
 480×640; keypad input and the join contract; main audio/video/share controls;
 advanced/end controls; return to the keypad; and a gallery with mock video.
 
-The combined appliance work is published from branch `jetson-video-rendering`.
+The native single-screen appliance is published on `main`.
 
 ## Scope
 

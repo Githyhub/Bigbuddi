@@ -16,6 +16,7 @@ Zoom Room instead.
 
 The experiments are separate from the deployed Jetson build. Zoom's meeting
 admission and SDK app authorization rules apply to each one.
+The earlier branch tips are available under the `archive/` tags.
 
 ## Jetson development
 
@@ -106,7 +107,7 @@ Bigbuddi renders remote participant cameras through the native Linux Meeting SDK
 
 ### Public OAuth local-recording token
 
-The experimental `oauth-recording-token` branch can obtain the app privilege token from a public Zoom General OAuth app. Enable **Use Public Client OAuth**, add `meeting:read:local_recording_token` for user-level access or `meeting:read:local_recording_token:admin` for account-level access, and register `http://127.0.0.1/callback` in the OAuth allow list. The authorizing Zoom user must be the meeting host or an account admin with access to that meeting, and local recording must be enabled for the meeting.
+The native app can obtain the app privilege token from a public Zoom General OAuth app. Enable **Use Public Client OAuth**, add `meeting:read:local_recording_token` for user-level access or `meeting:read:local_recording_token:admin` for account-level access, and register `http://127.0.0.1/callback` in the OAuth allow list. The authorizing Zoom user must be the meeting host or an account admin with access to that meeting, and local recording must be enabled for the meeting.
 
 The build includes Public Client ID `3U2ZO5XnSaOA13AJ4lVm1g`. In **Zoom SDK authentication**, choose **Authorize with Zoom**. A previously saved Public Client ID takes precedence. Bigbuddi generates an S256 PKCE verifier and anti-forgery state, starts a loopback listener on an ephemeral `127.0.0.1` port, and opens Zoom's consent page in Firefox or the system default browser. The bundled Firefox is preferred when available. No client secret or Basic Authorization header is used. The rotating refresh token is stored in Ubuntu Keyring; the PKCE verifier, access token, and meeting-specific local-recording token remain in memory only. The Public Client ID is also used as the Meeting SDK `publicAppKey`, so a Meeting SDK JWT is not required when this public-client path is configured. See [OAuth browser behavior](docs/EMBEDDED_OAUTH.md) for details.
 
