@@ -11,8 +11,12 @@ if [[ -z "$USER_HOME" || ! -d "$USER_HOME" ]]; then
     exit 1
 fi
 
-if ! command -v openroom >/dev/null 2>&1; then
-    echo "Install the OpenRoom package before enabling kiosk autostart." >&2
+if [[ -x /usr/bin/bigbuddi ]]; then
+    LAUNCHER=/usr/bin/bigbuddi
+elif [[ -x /usr/bin/openroom ]]; then
+    LAUNCHER=/usr/bin/openroom
+else
+    echo "Install the Bigbuddi package before enabling kiosk autostart." >&2
     exit 1
 fi
 
@@ -24,17 +28,17 @@ install -d -m 0755 -o "$TARGET_USER" -g "$TARGET_GROUP" "$AUTOSTART_DIR"
 temp_file="$(mktemp)"
 trap 'rm -f -- "$temp_file"' EXIT
 
-cat > "$temp_file" <<'EOF'
+cat > "$temp_file" <<EOF
 [Desktop Entry]
 Type=Application
-Name=OpenRoom Kiosk
-Comment=Start the OpenRoom controller after graphical login
-Exec=/usr/bin/openroom --kiosk
+Name=Bigbuddi Kiosk
+Comment=Start the Bigbuddi controller after graphical login
+Exec=$LAUNCHER --kiosk
 Terminal=false
 X-GNOME-Autostart-enabled=true
 EOF
 
 install -m 0644 -o "$TARGET_USER" -g "$TARGET_GROUP" "$temp_file" "$AUTOSTART_FILE"
 
-echo "Enabled OpenRoom kiosk autostart for $TARGET_USER at $AUTOSTART_FILE"
+echo "Enabled Bigbuddi kiosk autostart for $TARGET_USER at $AUTOSTART_FILE"
 echo "Log out and back in, or reboot, to test the graphical-session launch."

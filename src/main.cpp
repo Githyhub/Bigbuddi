@@ -1,4 +1,5 @@
 #include <QGuiApplication>
+#include <QIcon>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -21,6 +22,7 @@
 #include "MeetingVideoProvider.h"
 #include "BackendConsole.h"
 #include "DeviceDiagnostics.h"
+#include "BrowserLauncher.h"
 
 namespace {
 
@@ -96,20 +98,24 @@ int main(int argc, char *argv[])
     qputenv("QT_QUICK_CONTROLS_STYLE", "Basic");
 
     QGuiApplication app(argc, argv);
-    app.setApplicationName("OpenRoom");
+    BrowserLauncher &browserLauncher = *BrowserLauncher::instance();
+    app.setApplicationName("Bigbuddi");
+    app.setApplicationDisplayName("Bigbuddi");
+    app.setDesktopFileName("bigbuddi");
+    app.setWindowIcon(QIcon(QStringLiteral(":/bigbuddi.png")));
     app.setApplicationVersion("1.0.0");
     app.setOrganizationName("ZoomLab");
 
     const QString logPath = initializeLogging();
     qInstallMessageHandler(openRoomMessageHandler);
     if (logPath.isEmpty()) {
-        qWarning() << "[OpenRoom] Persistent log file could not be opened; continuing with terminal logging only.";
+        qWarning() << "[Bigbuddi] Persistent log file could not be opened; continuing with terminal logging only.";
     } else {
-        qInfo().noquote() << "[OpenRoom] Persistent log:" << logPath;
+        qInfo().noquote() << "[Bigbuddi] Persistent log:" << logPath;
     }
 
     QCommandLineParser parser;
-    parser.setApplicationDescription("OpenRoom Native Linux / ARM Single-Display Meeting Appliance");
+    parser.setApplicationDescription("Bigbuddi Native Linux / ARM Single-Display Meeting Appliance");
     parser.addHelpOption();
     parser.addVersionOption();
 
@@ -127,7 +133,7 @@ int main(int argc, char *argv[])
         ? QDir::tempPath() + QStringLiteral("/openroom-console") : QFileInfo(logPath).absolutePath();
     BackendConsole backendConsole(consoleDirectory + QStringLiteral("/backend-console.log"));
     QQuickView consoleView;
-    consoleView.setTitle(QStringLiteral("OpenRoom - Backend Console"));
+    consoleView.setTitle(QStringLiteral("Bigbuddi - Backend Console"));
     consoleView.setResizeMode(QQuickView::SizeRootObjectToView);
     consoleView.rootContext()->setContextProperty("backendConsole", &backendConsole);
     consoleView.setSource(QUrl(QStringLiteral("qrc:/BackendConsole.qml")));
@@ -141,6 +147,15 @@ int main(int argc, char *argv[])
 
     DeviceDiagnostics deviceDiagnostics;
     RoomEngine *engine = new RoomEngine(&app);
+    QObject::connect(&browserLauncher, &BrowserLauncher::authorizationCancelled, engine, [engine]() {
+        engine->cancelOAuthAuthorization(QStringLiteral("Zoom authorization was cancelled. You can try again."));
+    });
+    QObject::connect(&browserLauncher, &BrowserLauncher::authorizationFailed,
+                     engine, &RoomEngine::cancelOAuthAuthorization);
+    QObject::connect(engine, &RoomEngine::oauthStateChanged, &browserLauncher, [&browserLauncher, engine]() {
+        if (engine->oauthVerificationUrl().isEmpty()) browserLauncher.closeAuthorization();
+    });
+    QObject::connect(&app, &QGuiApplication::aboutToQuit, &browserLauncher, &BrowserLauncher::closeAuthorization);
     if (!engine->initialize()) {
         qCritical() << "Failed to initialize RoomEngine";
         qCritical() << "[Console] Backend initialization failed. Console remains open for diagnosis; close it to exit.";
@@ -155,7 +170,7 @@ int main(int argc, char *argv[])
         deviceDiagnostics.setMeetingActive(engine->inMeeting());
     });
     qInfo() << "==========================================================";
-    qInfo() << " OpenRoom Native C++ / Qt 6 Appliance";
+    qInfo() << " Bigbuddi Native C++ / Qt 6 Appliance";
     qInfo() << " Detected Display Count:" << screens.size();
     for (int i = 0; i < screens.size(); ++i) {
         QRect geo = screens[i]->geometry();
@@ -168,11 +183,12 @@ int main(int argc, char *argv[])
     QScreen *primaryScreen = QGuiApplication::primaryScreen();
     // One main window owns both the keypad and the participant gallery.
     QQuickView *mainView = new QQuickView();
-    mainView->setTitle("OpenRoom - Meeting Appliance");
+    mainView->setTitle("Bigbuddi - Meeting Appliance");
     auto *videoProvider = new MeetingVideoProvider();
     mainView->engine()->addImageProvider(QStringLiteral("meetingvideo"), videoProvider);
     engine->setVideoProvider(videoProvider);
     mainView->rootContext()->setContextProperty("room", engine);
+    mainView->rootContext()->setContextProperty("browserLauncher", &browserLauncher);
     mainView->rootContext()->setContextProperty("backendConsole", &backendConsole);
     mainView->rootContext()->setContextProperty("deviceDiagnostics", &deviceDiagnostics);
     mainView->rootContext()->setContextProperty("windowTarget", "main");
@@ -219,9 +235,9 @@ int main(int argc, char *argv[])
         delete mainView;
     });
 
-    qInfo() << "[OpenRoom] Single main window ready; backend:" << engine->backendMode();
+    qInfo() << "[Bigbuddi] Single main window ready; backend:" << engine->backendMode();
     QTimer::singleShot(0, &deviceDiagnostics, &DeviceDiagnostics::refreshSupport);
     const int result = app.exec();
-    qInfo() << "[OpenRoom] Event loop stopped; exit code:" << result;
+    qInfo() << "[Bigbuddi] Event loop stopped; exit code:" << result;
     return result;
 }

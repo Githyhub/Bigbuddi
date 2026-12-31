@@ -11,6 +11,17 @@ ScrollView {
     clip: true
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
+    function enterKey(input, digit) {
+        var position = input.cursorPosition
+        input.insert(position, digit)
+        // Programmatic insertion into a masked TextInput does not move its cursor.
+        var next = position + digit.length
+        while (next < input.inputMask.length && input.inputMask.charAt(next) === " ")
+            ++next
+        input.cursorPosition = Math.min(next, input.length)
+        input.forceActiveFocus()
+    }
+
     onVisibleChanged: {
         if (visible) {
             activeField = "meeting"
@@ -153,11 +164,9 @@ ScrollView {
 
                     onClicked: {
                         if (root.activeField === "passcode") {
-                            passcodeInput.insert(passcodeInput.cursorPosition, modelData)
-                            passcodeInput.forceActiveFocus()
+                            root.enterKey(passcodeInput, modelData)
                         } else if (modelData >= "0" && modelData <= "9") {
-                            dialInput.insert(dialInput.cursorPosition, modelData)
-                            dialInput.forceActiveFocus()
+                            root.enterKey(dialInput, modelData)
                         }
                     }
                 }

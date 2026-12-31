@@ -19,6 +19,7 @@ class QTcpServer;
 #include "meeting_service_components/meeting_audio_interface.h"
 #include "meeting_service_components/meeting_participants_ctrl_interface.h"
 #include "meeting_service_components/meeting_recording_interface.h"
+#include "meeting_service_components/meeting_sharing_interface.h"
 #include "meeting_service_components/meeting_video_interface.h"
 #include "rawdata/rawdata_renderer_interface.h"
 #include "rawdata/zoom_rawdata_api.h"
@@ -33,6 +34,7 @@ class MeetingSDKAdapter : public QObject
     , public ZOOMSDK::IAuthServiceEvent
     , public ZOOMSDK::IMeetingServiceEvent
     , public ZOOMSDK::IMeetingRecordingCtrlEvent
+    , public ZOOMSDK::IMeetingShareCtrlEvent
 #endif
 {
     Q_OBJECT
@@ -50,6 +52,7 @@ public:
     bool saveOAuthCredentials(const QString &publicClientId);
     bool clearOAuthCredentials();
     bool startOAuthAuthorization();
+    void cancelOAuthAuthorization(const QString &reason);
     bool hasStoredOAuthCredentials() const;
     // Kept API-compatible with ZRCSDKAdapter so RoomEngine can select either
     // supported Zoom integration at configure time.
@@ -61,6 +64,8 @@ public:
     bool endMeetingForAll();
     bool setAudioMute(bool mute);
     bool setVideoMute(bool mute);
+    bool performMeetingTool(const QString &action);
+    bool sendChatMessage(const QString &text);
 
 signals:
     void sdkInitialized(bool success);
@@ -78,7 +83,11 @@ signals:
                            const QString &userCode);
     void participantsChanged(const QVariantList &participants);
     void videoFrameReady(quint32 userId, const QImage &frame);
+    void videoFrameRemoved(quint32 userId);
     void participantVideoStatusChanged(const QString &message);
+    void meetingToolsChanged(bool sharing, bool locked, bool waitingRoom);
+    void chatMessagesChanged(const QVariantList &messages);
+    void meetingToolError(const QString &message);
 
 #ifdef USE_NATIVE_MEETING_SDK
 private:
@@ -113,11 +122,20 @@ private:
     void onEnableAndStartSmartRecordingRequested(ZOOMSDK::IRequestEnableAndStartSmartRecordingHandler *) override {}
     void onSmartRecordingEnableActionCallback(ZOOMSDK::ISmartRecordingEnableActionHandler *) override {}
     void onTranscodingStatusChanged(ZOOMSDK::TranscodingStatus, const zchar_t *) override {}
+    void onSharingStatus(ZOOMSDK::ZoomSDKSharingSourceInfo) override;
+    void onFailedToStartShare() override;
+    void onShareContentNotification(ZOOMSDK::ZoomSDKSharingSourceInfo) override {}
+    void onMultiShareSwitchToSingleShareNeedConfirm(ZOOMSDK::IShareSwitchMultiToSingleConfirmHandler *) override {}
+    void onShareSettingTypeChangedNotification(ZOOMSDK::ShareSettingType) override {}
+    void onSharedVideoEnded() override {}
+    void onVideoFileSharePlayError(ZOOMSDK::ZoomSDKVideoFileSharePlayError) override {}
+    void onOptimizingShareForVideoClipStatusChanged(ZOOMSDK::ZoomSDKSharingSourceInfo) override {}
 
     unsigned int selfUserId() const;
     static QString sdkErrorText(ZOOMSDK::SDKError error);
     void loadStoredCredentials();
     void loadStoredOAuthCredentials();
+    void refreshMeetingTools();
     void beginOAuthPkceAuthorization();
     void handleOAuthCallbackConnection();
     void exchangeOAuthAuthorizationCode(const QString &code);
@@ -135,16 +153,20 @@ private:
     QString generateMeetingJwt(const QString &meetingId) const;
     bool submitPendingJoin();
     void refreshParticipants();
+    void updateVideoQuality();
+    void applyCameraFrameRate();
     void syncVideoRenderers(const QList<unsigned int> &videoUserIds);
     bool ensureParticipantVideoStarted();
+    void removeVideoRenderer(unsigned int userId);
     void clearVideoRenderers();
     void setParticipantVideoStatus(const QString &message);
     void clearMeetingData();
-    void publishVideoFrame(unsigned int userId, const QImage &frame);
+    void publishVideoFrame(unsigned int userId, quint64 generation, const QImage &frame);
 
     struct VideoRendererHandle {
         ZOOMSDK::IZoomSDKRenderer *renderer = nullptr;
         MeetingVideoRendererDelegate *delegate = nullptr;
+        quint64 generation = 0;
     };
 
     friend class MeetingVideoRendererDelegate;
@@ -152,7 +174,18 @@ private:
     ZOOMSDK::IAuthService *m_authService = nullptr;
     ZOOMSDK::IMeetingService *m_meetingService = nullptr;
     QHash<unsigned int, VideoRendererHandle> m_videoRenderers;
+    quint64 m_videoRendererGeneration = 0;
+    quint64 m_lastCpuBusy = 0;
+    quint64 m_lastCpuTotal = 0;
+    int m_videoQualityTier = 0;
+    int m_videoQualityPressure = 0;
+    int m_videoQualityRecovery = 0;
+    bool m_cameraFrameRateApplied = false;
     QVariantList m_lastParticipants;
+    QVariantList m_lastChatMessages;
+    bool m_toolSharing = false;
+    bool m_toolLocked = false;
+    bool m_toolWaitingRoom = false;
     bool m_rawVideoStarted = false;
     QElapsedTimer m_rawVideoRetryTimer;
     QString m_participantVideoStatus;

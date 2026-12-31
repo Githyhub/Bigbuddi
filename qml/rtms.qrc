@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/">
+        <file>RtmsPreview.qml</file>
+        <file>components/RtmsVideoPane.qml</file>
+    </qresource>
+</RCC>

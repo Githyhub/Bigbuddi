@@ -30,10 +30,12 @@ public:
     std::string OnGetFirmwareVersion() override { return m_adapter->m_appVersion.toStdString(); }
     std::string OnGetAppName() override { return m_adapter->m_appName.toStdString(); }
     std::string OnGetAppVersion() override { return m_adapter->m_appVersion.toStdString(); }
-    std::string OnGetAppDeveloper() override { return "OpenRoom Team"; }
+    std::string OnGetAppDeveloper() override { return "Bigbuddi Team"; }
     std::string OnGetAppContact() override { return "support@openroom.org"; }
     std::string OnGetAppContentDirPath() override {
-        QString path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        // Keep the existing controller data path across the app rename.
+        const QString path = QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation))
+                                 .filePath(QStringLiteral("ZoomLab/Zoombuddi"));
         QDir().mkpath(path);
         return path.toStdString();
     }
@@ -213,7 +215,7 @@ ZRCSDKAdapter::ZRCSDKAdapter(QObject *parent)
             QCryptographicHash::hash(machineId, QCryptographicHash::Sha256).toHex().left(16).toUpper());
     }
     if (!QSysInfo::prettyProductName().isEmpty()) {
-        m_deviceModel = QString("OpenRoom on %1").arg(QSysInfo::prettyProductName());
+        m_deviceModel = QString("Bigbuddi on %1").arg(QSysInfo::prettyProductName());
     }
 
     const auto interfaces = QNetworkInterface::allInterfaces();

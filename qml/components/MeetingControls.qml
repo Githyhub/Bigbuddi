@@ -7,7 +7,9 @@ Rectangle {
     anchors.fill: parent
     color: "transparent"
 
-    property string activeModal: "" // "security", "view", "camera", "participants", "more", "end"
+    property string activeModal: "" // "security", "view", "camera", "participants", "more"
+    signal shareRequested()
+    signal endRequested()
 
     // Tablet outer bezel accent (Neat Pad styling)
     Rectangle {
@@ -199,7 +201,7 @@ Rectangle {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: room.toggleScreenShare()
+                    onClicked: root.shareRequested()
 
                     Column {
                         anchors.centerIn: parent
@@ -551,7 +553,7 @@ Rectangle {
                 anchors.left: parent.left
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 8
-                text: "OpenRoom • Meeting controls"
+                text: "Bigbuddi • Meeting controls"
                 color: BrandTheme.text
                 font.pixelSize: 12
                 font.bold: true
@@ -562,46 +564,15 @@ Rectangle {
                 anchors.centerIn: parent
                 spacing: 28
 
-                // End meeting button
-                Item {
-                    width: 70
-                    height: 80
-
-                    MouseArea {
-                        id: endBtnArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.activeModal = "end"
-
-                        Column {
-                            anchors.centerIn: parent
-                            spacing: 6
-
-                            Rectangle {
-                                width: 56
-                                height: 56
-                                radius: 28
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                color: endBtnArea.containsMouse ? BrandTheme.accent : BrandTheme.primary
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: "🚪"
-                                color: BrandTheme.primaryText
-                                    font.pixelSize: 24
-                                }
-                            }
-
-                            Text {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                text: "End"
-                                color: BrandTheme.text
-                                font.pixelSize: 12
-                                font.bold: true
-                            }
-                        }
-                    }
+                MeetingToolButton {
+                    objectName: "advancedLeaveButton"
+                    width: 76
+                    height: 68
+                    text: "Leave"
+                    iconKind: "end"
+                    danger: true
+                    description: "Leave meeting"
+                    onClicked: root.endRequested()
                 }
 
                 // Speaker Volume Pill
@@ -870,84 +841,4 @@ Rectangle {
         }
     }
 
-    // End Meeting Confirmation Modal (Official Zoom Rooms Dialog)
-    Rectangle {
-        anchors.centerIn: parent
-        width: 340
-        height: 200
-        radius: 18
-        color: BrandTheme.dialogTint
-        border.color: BrandTheme.lineColor
-        border.width: 1
-        visible: root.activeModal === "end"
-        z: 20
-
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: 24
-            spacing: 12
-
-            Text {
-                text: "Do you want to leave this meeting?"
-                font.bold: true
-                font.pixelSize: 16
-                color: BrandTheme.text
-                Layout.alignment: Qt.AlignHCenter
-            }
-
-            // End for all button
-            Button {
-                id: endAllBtn
-                Layout.fillWidth: true
-                implicitHeight: 42
-                text: "End Meeting for All"
-                contentItem: Text {
-                    text: endAllBtn.text
-                    color: BrandTheme.primaryText
-                    font.bold: true
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
-                background: Rectangle {
-                    radius: 10
-                    color: BrandTheme.text
-                }
-                onClicked: {
-                    root.activeModal = ""
-                    room.endMeetingForAll()
-                }
-            }
-
-            // Leave meeting button
-            Button {
-                id: leaveMeetingBtn
-                Layout.fillWidth: true
-                implicitHeight: 42
-                text: "Leave Meeting"
-                contentItem: Text {
-                    text: leaveMeetingBtn.text
-                    color: BrandTheme.text
-                    font.bold: true
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
-                background: Rectangle {
-                    radius: 10
-                    color: BrandTheme.fieldTint
-                }
-                onClicked: {
-                    root.activeModal = ""
-                    room.leaveMeeting()
-                }
-            }
-
-            // Cancel
-            Button {
-                Layout.fillWidth: true
-                text: "Cancel"
-                flat: true
-                onClicked: root.activeModal = ""
-            }
-        }
-    }
 }

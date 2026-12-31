@@ -9,179 +9,73 @@ Rectangle {
     color: "transparent"
     property bool wallpaperVisible: true
     property bool minimalChrome: false
-    Image {
-        anchors.fill: parent
-        source: room.backgroundImage
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true
-        visible: root.wallpaperVisible
-    }
-    Rectangle {
-        anchors.fill: parent
-        color: Qt.rgba(BrandTheme.primary.r, BrandTheme.primary.g, BrandTheme.primary.b, 0.25)
-        visible: root.wallpaperVisible
-    }
-    property date now: new Date()
-    Timer { interval: 1000; running: !room.inMeeting; repeat: true; onTriggered: root.now = new Date() }
-    RowLayout {
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.margins: 24
-        visible: !room.inMeeting && !root.minimalChrome
-        Text { Layout.fillWidth: true; text: room.roomName; color: BrandTheme.text; font.pixelSize: 22; font.bold: true; elide: Text.ElideRight }
-        Text { text: "OPENROOM"; color: BrandTheme.textSecondary; font.pixelSize: 12; font.letterSpacing: 2 }
-    }
-
-    // Transparent lobby over the wallpaper; no fake events or meeting IDs.
-    Rectangle {
-        id: lobbyCard
-        objectName: "lobbyCard"
-        visible: !room.inMeeting
-        anchors.centerIn: parent
-        width: Math.min(900, parent.width - 48)
-        height: root.width >= 700 ? 330 : 430
-        radius: 24
-        color: BrandTheme.panelTint
-        border.color: BrandTheme.lineColor
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: 28
-            spacing: 12
-            RowLayout {
-                Layout.fillWidth: true
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-                    Text { text: Qt.formatTime(root.now, "h:mm"); color: BrandTheme.text; font.pixelSize: 56; font.bold: true }
-                    Text { text: Qt.formatDate(root.now, "dddd, MMMM d"); color: BrandTheme.textSecondary; font.pixelSize: 14 }
-                }
-                Rectangle {
-                    implicitWidth: statusText.implicitWidth + 24
-                    height: 30; radius: 15; color: BrandTheme.darkSlate
-                    Text { id: statusText; anchors.centerIn: parent; text: room.zrcStatus; color: room.zrcStatus === "ERROR" ? BrandTheme.coralPink : BrandTheme.textSecondary; font.pixelSize: 11; font.bold: true }
-                }
-            }
-            Text { Layout.fillWidth: true; text: "Your next meeting starts here."; color: BrandTheme.text; font.pixelSize: 21; font.bold: true; wrapMode: Text.WordWrap }
-            Rectangle { Layout.fillWidth: true; height: 1; color: BrandTheme.borderSlate }
-            GridLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                columns: root.width >= 700 ? 3 : 1
-                columnSpacing: 12
-                rowSpacing: 8
-                Repeater {
-                    model: [
-                        { title: "Join a meeting", detail: "Enter the meeting ID and optional passcode using the keypad." },
-                        { title: "Native meeting experience", detail: "Participant names and video appear here when you join." },
-                        { title: "Live diagnostics", detail: "Open Backend logs above to see SDK activity." }
-                    ]
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        implicitHeight: 70
-                        radius: 14
-                        color: BrandTheme.darkSlate
-                        ColumnLayout {
-                            anchors.fill: parent
-                            anchors.margins: 12
-                            spacing: 5
-                            Text { Layout.fillWidth: true; text: modelData.title; color: BrandTheme.text; font.pixelSize: 14; font.bold: true; wrapMode: Text.WordWrap }
-                            Text { Layout.fillWidth: true; Layout.fillHeight: true; text: modelData.detail; color: BrandTheme.textSecondary; font.pixelSize: 12; wrapMode: Text.WordWrap }
-                        }
-                    }
-                }
-            }
+    property int bottomInset: 0
+    property bool showNonVideoParticipants: true
+    property bool hideSelfView: false
+    property bool animateReactions: true
+    signal joinRequested()
+    signal setupRequested()
+    readonly property var visibleParticipants: {
+        var people = [], source = room.participants
+        for(var i = 0; i < source.length; ++i) {
+            if(hideSelfView && source[i].isSelf) continue
+            if(!showNonVideoParticipants && !source[i].videoOn) continue
+            people.push(source[i])
         }
+        if(room.layoutMode === "speaker" && people.length > 1) {
+            for(var j=0; j<people.length; ++j) if(people[j].talking) return [people[j]]
+            return [people[0]]
+        }
+        return people
     }
-    Text {
-        anchors.bottom: parent.bottom
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottomMargin: 20
-        visible: !room.inMeeting && !root.minimalChrome
-        text: room.backendMode + " / Native Qt endpoint"
-        color: BrandTheme.textSecondary
-        font.pixelSize: 12
+    Image {
+        anchors.fill: parent; source: room.backgroundImage
+        fillMode: Image.PreserveAspectCrop; asynchronous: true
+        visible: root.wallpaperVisible && !room.inMeeting
     }
-
+    Rectangle { anchors.fill: parent; color: "#151519"; visible: room.inMeeting }
+    LobbyView {
+        anchors.fill: parent; visible: !room.inMeeting
+        onJoinRequested: root.joinRequested()
+        onSetupRequested: root.setupRequested()
+    }
     Item {
         id: meetingStage
         anchors.fill: parent
         visible: room.inMeeting
 
-        // Floating In-Call Info Header
-        Rectangle {
-            id: meetingHeader
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            visible: !root.minimalChrome
-            height: visible ? 56 : 0
-            color: BrandTheme.panelTint
-            border.color: BrandTheme.lineColor
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 24
-                anchors.rightMargin: 24
+        Item { id: meetingHeader; width: parent.width; height: 58 }
+        ToolButton {
+            id: infoButton; objectName: "meetingInfoButton"
+            x: 20; y: 16; width: 32; height: 32
+            Accessible.name: "Meeting information"
+            contentItem: RoomIcon { kind: "info"; strokeColor: "#e6e6ec" }
+            onClicked: infoPopup.open()
+        }
+        RoomIcon {
+            anchors { right: parent.right; top: parent.top; margins: 22 }
+            width: 24; height: 24; kind: "shield"
+            strokeColor: room.meetingLocked ? "#38c766" : "#acadb6"
+            Accessible.name: room.meetingLocked ? "Meeting locked" : "Meeting unlocked"
+        }
+        Popup {
+            id: infoPopup; objectName: "meetingInfoPopup"
+            x: 20; y: 58; width: Math.min(380, root.width - 40); padding: 22
+            background: Rectangle { radius: 14; color: "#ef2c2c32" }
+            contentItem: ColumnLayout {
                 spacing: 16
-
-                Text { text: "🔒"; font.pixelSize: 16 }
-
-                Text {
-                    Layout.fillWidth: true
-                    text: room.meetingTopic.length > 0 ? room.meetingTopic : "Zoom Conference"
-                    color: BrandTheme.primaryText
-                    font.pixelSize: 17
-                    font.bold: true
-                    elide: Text.ElideRight
-                }
-
-                Rectangle {
-                    visible: root.width >= 800
-                    width: 1
-                    height: 20
-                    color: BrandTheme.border
-                }
-
-                Text {
-                    visible: root.width >= 800
-                    text: "Meeting ID: " + room.meetingId
-                    color: BrandTheme.primaryText
-                    font.pixelSize: 14
-                }
-
-                Item { Layout.fillWidth: true }
-
-                Text {
-                    text: "👥 " + room.participantCount
-                    color: BrandTheme.primaryText
-                    font.pixelSize: 14
-                    font.bold: true
-                }
-
-                Rectangle {
-                    height: 32
-                    width: 90
-                    radius: 8
-                    color: BrandTheme.fieldTint
-                    border.color: BrandTheme.lineColor
-
-                    RowLayout {
-                        anchors.centerIn: parent
-                        spacing: 6
-                        Text { text: "⏱"; font.pixelSize: 12 }
-                        Text {
-                            text: Math.floor(room.meetingDuration / 60) + ":" + ((room.meetingDuration % 60 < 10 ? "0" : "") + (room.meetingDuration % 60))
-                            color: BrandTheme.primaryText
-                            font.pixelSize: 13
-                            font.bold: true
-                        }
-                    }
-                }
+                Text { Layout.fillWidth: true; text: room.meetingTopic.length ? room.meetingTopic : "Meeting information"; color: "white"; font.pixelSize: 18; font.bold: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText }
+                Text { Layout.fillWidth: true; text: "Meeting ID   " + room.meetingId; color: "#dddde5"; font.pixelSize: 14; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText }
+                Text { text: "Participants   " + room.participantCount; color: "#dddde5"; font.pixelSize: 14 }
+                Text { text: "Duration   " + Math.floor(room.meetingDuration / 60) + " min"; color: "#dddde5"; font.pixelSize: 14 }
             }
         }
-
+        Connections { target: room; function onInMeetingChanged() { if(!room.inMeeting) infoPopup.close() } }
+        Rectangle {
+            anchors { left: parent.left; bottom: parent.bottom; leftMargin: 12; bottomMargin: root.width < 1000 ? root.bottomInset + 12 : 12 }
+            width: roomTag.implicitWidth + 10; height: 24; radius: 3; color: "#bb303037"
+            Text { id: roomTag; anchors.centerIn: parent; text: room.roomName; color: "white"; font.pixelSize: 13; textFormat: Text.PlainText }
+        }
         Rectangle {
             id: participantVideoNotice
             objectName: "participantVideoNotice"
@@ -190,7 +84,7 @@ Rectangle {
             anchors.right: parent.right
             anchors.leftMargin: 16
             anchors.rightMargin: 16
-            visible: room.participantVideoStatus.length > 0
+            visible: !room.rtmsVideoEnabled && room.participantVideoStatus.length > 0
             height: visible ? videoNoticeText.implicitHeight + 24 : 0
             radius: 8
             color: BrandTheme.dialogTint
@@ -211,15 +105,32 @@ Rectangle {
         }
 
         // Live participant gallery driven by the native Meeting SDK.
+        Loader {
+            anchors.top: meetingHeader.bottom
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: root.bottomInset
+            anchors.left: parent.left
+            anchors.right: parent.right
+            active: room.rtmsVideoEnabled && room.inMeeting
+            sourceComponent: Component {
+                RtmsVideoPane {
+                    videoSource: room.rtmsVideoSource
+                    onReconnectRequested: if (videoSource) videoSource.reconnect()
+                }
+            }
+        }
         GridView {
             id: participantGallery
+            objectName: "participantGallery"
+            visible: !room.rtmsVideoEnabled
             anchors.top: participantVideoNotice.bottom
             anchors.bottom: parent.bottom
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.margins: 16
+            anchors.bottomMargin: root.bottomInset + 8
             clip: true
-            model: room.participants
+            model: root.visibleParticipants
             interactive: contentHeight > height
             boundsBehavior: Flickable.StopAtBounds
 
@@ -237,9 +148,9 @@ Rectangle {
                     anchors.margins: 6
                     radius: 14
                     clip: true
-                    color: BrandTheme.panelTint
-                    border.color: modelData.talking ? BrandTheme.surface : BrandTheme.border
-                    border.width: modelData.talking ? 3 : 1
+                    color: "#151519"
+                    border.color: modelData.talking ? "#65cc83" : "#3a3a43"
+                    border.width: participantGallery.count <= 1 ? 0 : modelData.talking ? 2 : 1
 
                     Image {
                         id: participantVideo
@@ -248,12 +159,11 @@ Rectangle {
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
                         cache: false
-                        visible: modelData.videoOn && status === Image.Ready
-                        sourceSize.width: 640
-                        sourceSize.height: 360
+                        readonly property bool receivingVideo: modelData.videoOn && modelData.videoSubscribed !== false
+                        visible: receivingVideo && status === Image.Ready
 
                         function refreshFrame() {
-                            if (meetingStage.visible && modelData.videoOn) {
+                            if (meetingStage.visible && receivingVideo) {
                                 source = "image://meetingvideo/" + modelData.userId + "?frame=" + Date.now()
                             } else {
                                 source = ""
@@ -261,22 +171,28 @@ Rectangle {
                         }
 
                         Component.onCompleted: refreshFrame()
+                        onReceivingVideoChanged: refreshFrame()
 
                         Timer {
-                            interval: 120
+                            interval: modelData.videoPollInterval || 120
                             repeat: true
-                            running: meetingStage.visible && modelData.videoOn
+                            running: meetingStage.visible && participantVideo.receivingVideo
                             onTriggered: participantVideo.refreshFrame()
                         }
                     }
 
+                    RoomIcon {
+                        anchors.centerIn: parent
+                        width: Math.min(280, parent.width * 0.34, parent.height * 0.55)
+                        height: width; kind: "videoOff"; strokeColor: "#eeeef1"
+                        visible: !participantVideo.visible && !modelData.videoOn
+                    }
+
                     Text {
                         anchors.centerIn: parent
-                        text: modelData.name.length > 0 ? modelData.name.charAt(0).toUpperCase() : "👤"
+                        text: "Video paused"
                         color: BrandTheme.primaryText
-                        font.pixelSize: 64
-                        font.bold: true
-                        opacity: participantVideo.visible ? 0 : 0.65
+                        visible: modelData.videoOn && modelData.videoSubscribed === false
                     }
 
                     // Participant Name & Audio Pill
@@ -313,23 +229,30 @@ Rectangle {
             }
         }
 
-        Text {
+        RoomIcon {
             anchors.centerIn: parent
-            visible: room.participantCount === 0
-            text: "Waiting for participant information…"
-            color: BrandTheme.primaryText
-            font.pixelSize: 20
+            width: Math.min(280, parent.width * 0.25); height: width
+            visible: !room.rtmsVideoEnabled && participantGallery.count === 0
+            kind: "videoOff"; strokeColor: "#eeeef1"
         }
     }
 
-    // Reaction Animation Receiver
+    ReactionOverlay {
+        id: reactionOverlay
+        z: 1
+        x: Math.max(0, root.width - width - 24)
+        y: Math.max(0, root.height - root.bottomInset - height - 24 - lift)
+    }
+
     Connections {
         target: room
+        function onInMeetingChanged() {
+            if (!room.inMeeting)
+                reactionOverlay.dismiss()
+        }
         function onReactionReceived(emoji) {
-            var comp = Qt.createComponent("components/ReactionOverlay.qml")
-            if (comp.status === Component.Ready) {
-                comp.createObject(root, { "emoji": emoji, "x": root.width * 0.8 + (Math.random() * 80 - 40), "y": root.height - 100 })
-            }
+            if (room.inMeeting && emoji.length)
+                reactionOverlay.showEmoji(emoji, root.animateReactions)
         }
     }
 }

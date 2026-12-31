@@ -3,6 +3,9 @@
 #include "MeetingVideoProvider.h"
 #include <QDebug>
 #include <QRandomGenerator>
+#ifdef USE_RTMS_SDK
+#include "RtmsVideoSource.h"
+#endif
 
 RoomEngine::RoomEngine(QObject *parent)
     : QObject(parent)
@@ -25,6 +28,19 @@ RoomEngine::RoomEngine(QObject *parent)
     connect(m_zrcAdapter, &RoomBackendAdapter::audioStatusChanged, this, &RoomEngine::onAudioStatusChanged);
     connect(m_zrcAdapter, &RoomBackendAdapter::videoStatusChanged, this, &RoomEngine::onVideoStatusChanged);
 #ifdef USE_MEETING_SDK_BACKEND
+    connect(m_zrcAdapter, &RoomBackendAdapter::meetingToolError, this, [this](const QString &message) {
+        m_meetingToolError = message;
+        emit meetingToolErrorChanged();
+    });
+    connect(m_zrcAdapter, &RoomBackendAdapter::chatMessagesChanged, this, [this](const QVariantList &messages) {
+        m_chatMessages = messages;
+        emit chatMessagesChanged();
+    });
+    connect(m_zrcAdapter, &RoomBackendAdapter::meetingToolsChanged, this, [this](bool sharing, bool locked, bool waiting) {
+        if (m_screenSharing != sharing) { m_screenSharing = sharing; emit screenSharingChanged(); }
+        if (m_meetingLocked != locked) { m_meetingLocked = locked; emit meetingLockedChanged(); }
+        if (m_waitingRoomEnabled != waiting) { m_waitingRoomEnabled = waiting; emit waitingRoomEnabledChanged(); }
+    });
     connect(m_zrcAdapter, &RoomBackendAdapter::credentialsStateChanged,
             this, &RoomEngine::onMeetingSdkCredentialsStateChanged);
     connect(m_zrcAdapter, &RoomBackendAdapter::oauthStateChanged,
@@ -33,6 +49,7 @@ RoomEngine::RoomEngine(QObject *parent)
             this, &RoomEngine::onParticipantsChanged);
     connect(m_zrcAdapter, &RoomBackendAdapter::participantVideoStatusChanged,
             this, [this](const QString &message) {
+        if (rtmsVideoEnabled()) return;
         m_participantVideoStatus = message;
         if (!message.isEmpty() && m_videoProvider) {
             m_videoProvider->clear();
@@ -40,18 +57,55 @@ RoomEngine::RoomEngine(QObject *parent)
         emit participantVideoStatusChanged();
     });
     connect(m_zrcAdapter, &RoomBackendAdapter::videoFrameReady,
-            this, &RoomEngine::onVideoFrameReady, Qt::QueuedConnection);
+            this, &RoomEngine::onVideoFrameReady);
+    connect(m_zrcAdapter, &RoomBackendAdapter::videoFrameRemoved, this, [this](quint32 userId) {
+        if (m_videoProvider && !rtmsVideoEnabled()) m_videoProvider->removeFrame(userId);
+    });
+#endif
+#ifdef USE_RTMS_SDK
+    if (rtmsVideoEnabled()) {
+        m_rtmsSource = new RtmsVideoSource(this);
+        connect(m_rtmsSource, &RtmsVideoSource::frameReady, this, [this](const QImage &image) {
+            if (m_videoProvider && m_inMeeting) m_videoProvider->updateFrame(1, image);
+        });
+        connect(m_rtmsSource, &RtmsVideoSource::frameCleared, this, [this]() {
+            if (m_videoProvider) m_videoProvider->clear();
+        });
+    }
 #endif
 }
 
 RoomEngine::~RoomEngine()
 {
+#ifdef USE_RTMS_SDK
+    if (m_rtmsSource) m_rtmsSource->stop();
+#endif
     if (m_durationTimer) m_durationTimer->stop();
     if (m_micTimer) m_micTimer->stop();
 }
 
+bool RoomEngine::rtmsVideoEnabled() const
+{
+    return qEnvironmentVariable("OPENROOM_VIDEO_SOURCE") == QStringLiteral("rtms");
+}
+
+QObject *RoomEngine::rtmsVideoSource() const
+{
+#ifdef USE_RTMS_SDK
+    return m_rtmsSource;
+#else
+    return nullptr;
+#endif
+}
+
 bool RoomEngine::initialize()
 {
+    if (rtmsVideoEnabled()) {
+#if !defined(USE_RTMS_SDK) || !defined(USE_MEETING_SDK_BACKEND)
+        qCritical() << "[RTMS] Use a MEETING backend build with OPENROOM_ENABLE_RTMS=ON, or run openroom_rtms_preview.";
+        return false;
+#endif
+    }
 #ifdef USE_MEETING_SDK_BACKEND
     qInfo() << "[RoomEngine] Initializing Zoom Meeting SDK endpoint backend...";
     m_zrcStatus = qEnvironmentVariableIsEmpty("OPENROOM_MEETING_SDK_JWT")
@@ -231,6 +285,15 @@ bool RoomEngine::startOAuthAuthorization()
 #endif
 }
 
+void RoomEngine::cancelOAuthAuthorization(const QString &reason)
+{
+#ifdef USE_MEETING_SDK_BACKEND
+    m_zrcAdapter->cancelOAuthAuthorization(reason);
+#else
+    Q_UNUSED(reason)
+#endif
+}
+
 bool RoomEngine::unpairRoom()
 {
     return m_zrcAdapter->unpairRoom();
@@ -288,6 +351,10 @@ bool RoomEngine::toggleVideo()
 
 void RoomEngine::toggleScreenShare()
 {
+#ifdef USE_MEETING_SDK_BACKEND
+    m_zrcAdapter->performMeetingTool(m_screenSharing ? "stopShare" : "startShare");
+    return;
+#endif
     m_screenSharing = !m_screenSharing;
     emit screenSharingChanged();
     if (m_screenSharing) {
@@ -307,12 +374,20 @@ void RoomEngine::setLayoutMode(const QString &mode)
 
 void RoomEngine::toggleMeetingLock()
 {
+#ifdef USE_MEETING_SDK_BACKEND
+    m_zrcAdapter->performMeetingTool(m_meetingLocked ? "unlock" : "lock");
+    return;
+#endif
     m_meetingLocked = !m_meetingLocked;
     emit meetingLockedChanged();
 }
 
 void RoomEngine::toggleWaitingRoom()
 {
+#ifdef USE_MEETING_SDK_BACKEND
+    m_zrcAdapter->performMeetingTool(m_waitingRoomEnabled ? "disableWaiting" : "enableWaiting");
+    return;
+#endif
     m_waitingRoomEnabled = !m_waitingRoomEnabled;
     emit waitingRoomEnabledChanged();
 }
@@ -323,12 +398,6 @@ void RoomEngine::toggleRecording()
     emit recordingChanged();
 }
 
-void RoomEngine::toggleWhiteboard()
-{
-    m_whiteboardActive = !m_whiteboardActive;
-    emit whiteboardActiveChanged();
-}
-
 void RoomEngine::sendReaction(const QString &emoji)
 {
     qInfo() << "[RoomEngine] Sending Meeting Reaction Emoji:" << emoji;
@@ -337,7 +406,35 @@ void RoomEngine::sendReaction(const QString &emoji)
 
 void RoomEngine::muteAllParticipants()
 {
+#ifdef USE_MEETING_SDK_BACKEND
+    m_zrcAdapter->performMeetingTool("muteAll");
+    return;
+#endif
     qInfo() << "[RoomEngine] Muting all participants in room";
+}
+
+bool RoomEngine::hostToolsAvailable() const
+{
+    for (const auto &entry : m_participants) {
+        const auto person = entry.toMap();
+        if (person.value("isSelf").toBool()) {
+            const auto role = person.value("role").toString();
+            return role == "Host" || role == "Co-host";
+        }
+    }
+    return false;
+}
+
+bool RoomEngine::sendChatMessage(const QString &text)
+{
+#ifdef USE_MEETING_SDK_BACKEND
+    return m_zrcAdapter->sendChatMessage(text);
+#else
+    Q_UNUSED(text)
+    m_meetingToolError = "Meeting chat is unavailable with this controller.";
+    emit meetingToolErrorChanged();
+    return false;
+#endif
 }
 
 void RoomEngine::minimizeWindow(const QString &target)
@@ -425,8 +522,15 @@ void RoomEngine::onMeetingStatusChanged(const QString &status, const QString &me
         if (!wasInMeeting) {
             m_meetingDuration = 0;
             m_durationTimer->start(1000);
+#ifdef USE_RTMS_SDK
+            if (m_rtmsSource)
+                m_rtmsSource->start(qEnvironmentVariable("OPENROOM_RTMS_SESSION_FILE"), meetingId);
+#endif
         }
     } else if (status == "FAILED" || status == "ENDED" || status == "IDLE") {
+#ifdef USE_RTMS_SDK
+        if (m_rtmsSource) m_rtmsSource->stop();
+#endif
         m_inMeeting = false;
         m_meetingId.clear();
         m_meetingTopic.clear();
@@ -501,6 +605,7 @@ void RoomEngine::onParticipantsChanged(const QVariantList &participants)
 
 void RoomEngine::onVideoFrameReady(quint32 userId, const QImage &frame)
 {
+    if (rtmsVideoEnabled()) return;
     if (m_videoProvider && m_inMeeting && m_participantVideoStatus.isEmpty()) {
         m_videoProvider->updateFrame(userId, frame);
     }

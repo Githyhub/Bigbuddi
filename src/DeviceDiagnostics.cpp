@@ -51,7 +51,7 @@ run() {
     local command_status=${PIPESTATUS[0]}
     return "$command_status"
 }
-printf 'OpenRoom Cheese / PulseAudio Volume Control installation\nEnter your Ubuntu password at the sudo prompt (typing is hidden).\nNo password is collected or stored by OpenRoom.\n\n'
+printf 'Bigbuddi Cheese / PulseAudio Volume Control installation\nEnter your Ubuntu password at the sudo prompt (typing is hidden).\nNo password is collected or stored by Bigbuddi.\n\n'
 run /usr/bin/sudo /usr/bin/apt-get update
 install_status=$?
 if [ "$install_status" -eq 0 ]; then
@@ -61,7 +61,7 @@ if [ "$install_status" -eq 0 ]; then
     install_status=$?
 fi
 if [ "$install_status" -eq 0 ]; then
-    printf '\nSupport installation completed. OpenRoom will rescan the packages.\n' | /usr/bin/tee -a "$log"
+    printf '\nSupport installation completed. Bigbuddi will rescan the packages.\n' | /usr/bin/tee -a "$log"
 else
     printf '\nInstallation failed or was cancelled (code %s). Review the output above.\n' "$install_status" | /usr/bin/tee -a "$log"
 fi
@@ -78,9 +78,9 @@ QStringList DeviceDiagnostics::terminalArguments(const QString &program, const Q
 {
     QStringList args;
     if (program.endsWith("/xfce4-terminal"))
-        args = {"--disable-server", "--title=OpenRoom support installation", "--execute"};
+        args = {"--disable-server", "--title=Bigbuddi support installation", "--execute"};
     else if (program.endsWith("/gnome-terminal"))
-        args = {"--wait", "--window", "--title=OpenRoom support installation", "--"};
+        args = {"--wait", "--window", "--title=Bigbuddi support installation", "--"};
     else return {};
     args.append({"/bin/bash", "--noprofile", "--norc", script, directory});
     return args;

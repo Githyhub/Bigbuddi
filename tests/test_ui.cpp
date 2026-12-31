@@ -3,6 +3,7 @@
 #include <QQuickItem>
 #include <QQuickItemGrabResult>
 #include <QQuickImageProvider>
+#include <QMetaProperty>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlComponent>
@@ -15,6 +16,7 @@
 #include <cstdlib>
 #include <memory>
 #include "../src/MeetingVideoProvider.h"
+#include "../src/BrowserLauncher.h"
 
 static QStringList warnings;
 static void messages(QtMsgType type, const QMessageLogContext &, const QString &message)
@@ -74,6 +76,7 @@ static MeetingVideoProvider *videoFixture()
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    BrowserLauncher browserLauncher;
     qInstallMessageHandler(messages);
     QQuickView controller;
     controller.engine()->addImageProvider("meetingvideo", videoFixture());
@@ -88,6 +91,7 @@ int main(int argc, char **argv)
     std::unique_ptr<QObject> devices(deviceFixture.create());
     check(bool(devices), "device diagnostics fixture loads");
     controller.rootContext()->setContextProperty("room", room.get());
+    controller.rootContext()->setContextProperty("browserLauncher", &browserLauncher);
     controller.rootContext()->setContextProperty("backendConsole", console.get());
     controller.rootContext()->setContextProperty("deviceDiagnostics", devices.get());
     controller.setResizeMode(QQuickView::SizeRootObjectToView);
@@ -104,14 +108,37 @@ int main(int argc, char **argv)
         return item;
     };
     auto openMenu = [&]() {
-        check(QMetaObject::invokeMethod(find("settingsGearButton"), "clicked"), "settings gear click");
+        if (room->property("inMeeting").toBool())
+            QMetaObject::invokeMethod(find("meetingToolbar"), "settingsRequested");
+        else
+            check(QMetaObject::invokeMethod(find("settingsGearButton"), "clicked"), "settings gear click");
         settle();
-        check(find("roomSettingsMenu")->property("visible").toBool(), "settings gear opens room controls");
+        check(find("roomSettingsView")->property("visible").toBool(), "settings opens light sidebar shell");
+        QMetaObject::invokeMethod(find("settingsNavHelp"), "clicked");
+        QMetaObject::invokeMethod(find("settingsAdvancedButton"), "clicked");
+        settle();
+        check(find("roomSettingsMenu")->property("visible").toBool(), "Help opens advanced room controls");
     };
+    check(controller.rootObject()->property("currentTab").toString() == "home", "startup opens reference lobby");
+    check(find("lobbyWordmark")->property("text").toString() == "Bigbuddi", "lobby displays the Bigbuddi name");
+    check(!find("mainKeypad")->property("visible").toBool(), "keypad stays behind Join action");
+    check(!findVisual(controller.rootObject(), "lobbyboardButton"), "Whiteboard is removed from the lobby");
+    QMetaObject::invokeMethod(find("lobbyjoinButton"), "clicked");
+    settle();
+    check(find("mainKeypad")->property("visible").toBool(), "lobby Join opens keypad");
     QObject *meeting = find("meetingInput");
     QObject *passcode = find("passcodeInput");
     QObject *key7 = find("key7");
     QObject *join = find("joinButton");
+    meeting->setProperty("text", "");
+    meeting->setProperty("cursorPosition", 0);
+    qobject_cast<QQuickItem *>(meeting)->forceActiveFocus();
+    for (const QChar digit : QString("12345678901")) {
+        const auto key = QString("key") + digit;
+        check(QMetaObject::invokeMethod(find(qPrintable(key)), "clicked"), "meeting keypad click");
+    }
+    check(meeting->property("text").toString() == "123 4567 8901",
+          "display keypad enters all eleven meeting digits across mask separators");
     meeting->setProperty("text", "12345678901");
     check(meeting->property("text").toString() == "123 4567 8901", "3 4 4 meeting format");
     passcode->setProperty("text", "Ab*7");
@@ -149,6 +176,7 @@ int main(int argc, char **argv)
     QMetaObject::invokeMethod(find("applianceSettingsButton"), "clicked");
     check(controller.rootObject()->property("currentTab").toString() == "settings", "gear menu navigates to appliance settings");
     settle();
+    QMetaObject::invokeMethod(find("settingsNavHelp"), "clicked");
     check(!find("nativePreviewToggle")->property("checked").toBool(), "optional native camera preview stays off");
     QMetaObject::invokeMethod(find("cheeseTestButton"), "clicked");
     check(devices->property("cheeseLaunches").toInt() == 1, "Cheese button opens camera testing tool");
@@ -171,22 +199,57 @@ int main(int argc, char **argv)
     QTemporaryDir screenshots;
     const QString output = qEnvironmentVariable("OPENROOM_UI_SCREENSHOTS", screenshots.path());
     QDir().mkpath(output);
-    for (const QSize size : {QSize(1920, 1080), QSize(1280, 720), QSize(800, 600), QSize(480, 640)}) {
+    for (const QSize size : {QSize(1920, 1080), QSize(1280, 720), QSize(1024, 768), QSize(800, 600), QSize(480, 640)}) {
         controller.resize(size);
-        for (const QString tab : {"dial", "pair", "settings"}) {
+        for (const QString tab : {"home", "dial", "pair", "settings"}) {
             controller.rootObject()->setProperty("currentTab", tab);
             settle();
             check(find("mainKeypad")->property("visible").toBool() == (tab == "dial"), "keypad is on main join screen");
-            check(controller.rootObject()->property("showLobby").toBool() == (tab == "dial" && size.width() >= 1050), "responsive lobby alongside keypad");
+            check(controller.rootObject()->property("showLobby").toBool() == (tab == "home"), "lobby is the primary home view at every size");
             if (tab == "dial" && size.width() >= 1280) {
                 auto *joinItem = qobject_cast<QQuickItem *>(join);
                 const QPointF bottom = joinItem->mapToItem(controller.rootObject(), QPointF(0, joinItem->height()));
-                check(bottom.y() <= size.height() - 76, "join button stays clear of floating gear");
+                check(bottom.y() <= size.height() - 16, "join button stays within its modal");
+            }
+            if (tab == "settings") {
+                auto *settings = qobject_cast<QQuickItem *>(find("roomSettingsView"));
+                auto *sidebar = qobject_cast<QQuickItem *>(find("settingsSidebar"));
+                auto *panel = qobject_cast<QQuickItem *>(find("settingsPagePanel"));
+                const auto rightEdge = panel->mapToItem(settings, QPointF(panel->width(), 0));
+                check(sidebar->width() < settings->width() / 2 && panel->width() > settings->width() / 2
+                      && rightEdge.x() <= settings->width(), "settings navigation leaves room for the entire page");
             }
             check(savePreview(controller, output + "/controller-" + tab + "-" + QString::number(size.width()) + ".png"), "controller screenshot");
         }
     }
-    controller.rootObject()->setProperty("currentTab", "pair");
+    controller.resize(1280, 720);
+    controller.rootObject()->setProperty("currentTab", "settings");
+    for(const QString page : {"General", "Microphone", "Speaker", "Camera", "Displays", "Statistics", "Network", "Help", "About"}) {
+        QMetaObject::invokeMethod(find(qPrintable("settingsNav" + page)), "clicked");
+        settle();
+        check(find("roomSettingsView")->property("selectedPage").toString() == page, "settings category navigation");
+        check(savePreview(controller, output + "/settings-" + page.toLower() + ".png"), "settings category screenshot");
+    }
+    QMetaObject::invokeMethod(find("settingsNavMicrophone"), "clicked");
+    QMetaObject::invokeMethod(find("settingsMicTestButton"), "clicked");
+    check(devices->property("micRunning").toBool(), "sidebar microphone test starts input meter");
+    QMetaObject::invokeMethod(find("settingsNavSpeaker"), "clicked");
+    check(!devices->property("micRunning").toBool(), "switching settings category releases microphone");
+    QMetaObject::invokeMethod(find("closeSettingsButton"), "clicked");
+    check(controller.rootObject()->property("currentTab").toString() == "home", "settings close returns to lobby");
+    QMetaObject::invokeMethod(find("lobbySignInButton"), "clicked");
+    settle();
+    check(find("zoomAuthenticationView")->property("visible").toBool(), "lobby sign-in opens Zoom SDK authentication");
+    auto *sdkClientId = find("meetingSdkClientIdInput");
+    auto *sdkSecret = find("meetingSdkClientSecretInput");
+    const auto echoMode = sdkSecret->metaObject()->property(sdkSecret->metaObject()->indexOfProperty("echoMode")).enumerator();
+    check(QByteArray(echoMode.valueToKey(sdkSecret->property("echoMode").toInt())) == "Password",
+          "Meeting SDK secret stays masked");
+    sdkClientId->setProperty("text", "test-sdk-client");
+    sdkSecret->setProperty("text", "test-secret");
+    QMetaObject::invokeMethod(find("saveMeetingSdkCredentialsButton"), "clicked");
+    check(room->property("sdkCredentialSaveCalls").toInt() == 1 && sdkSecret->property("text").toString().isEmpty(),
+          "redesigned credentials form saves through the backend and clears the secret");
     auto *oauthClientId = find("oauthClientIdInput");
     oauthClientId->setProperty("text", "public-oauth-client");
     check(QMetaObject::invokeMethod(find("saveOAuthCredentialsButton"), "clicked"),
@@ -217,9 +280,66 @@ int main(int argc, char **argv)
     controller.resize(800, 850);
     room->setProperty("inMeeting", true);
     settle();
+    check(!findVisual(controller.rootObject(), "toolbarWhiteboardButton"), "Whiteboard is removed from the meeting toolbar");
     check(find("mainStage")->property("visible").toBool(), "gallery visible in main meeting window");
     check(!find("mainKeypad")->property("visible").toBool(), "keypad hidden during meeting");
-    check(qobject_cast<QQuickItem *>(find("mainStage"))->height() == controller.height(), "meeting stage fills screen without top or bottom bars");
+    check(find("meetingToolbar")->property("visible").toBool(), "meeting toolbar visible during call");
+    auto *galleryItem = qobject_cast<QQuickItem *>(find("participantGallery"));
+    auto *toolbarItem = qobject_cast<QQuickItem *>(find("meetingToolbar"));
+    check(toolbarItem->width() < controller.width(), "meeting toolbar floats inside viewport margins");
+    check(galleryItem->mapToItem(controller.rootObject(), QPointF(0, galleryItem->height())).y()
+              <= toolbarItem->y(), "gallery reserves room above floating toolbar");
+    QMetaObject::invokeMethod(find("toolbarAudioButton"), "clicked");
+    check(room->property("audioMuted").toBool(), "toolbar microphone controls backend");
+    check(find("toolbarAudioButton")->property("slashed").toBool(), "muted microphone has red slash");
+    QMetaObject::invokeMethod(find("toolbarAudioButton"), "clicked");
+    QMetaObject::invokeMethod(find("toolbarVideoButton"), "clicked");
+    check(room->property("videoMuted").toBool(), "toolbar camera controls backend");
+    QMetaObject::invokeMethod(find("toolbarVideoButton"), "clicked");
+    QMetaObject::invokeMethod(find("toolbarShareButton"), "clicked");
+    settle();
+    check(find("toolbarShareDialog")->property("visible").toBool(), "screen sharing requires explicit confirmation");
+    check(!room->property("screenSharing").toBool(), "share button does not expose screen before confirmation");
+    QMetaObject::invokeMethod(find("toolbarShareDialog"), "reject");
+    QMetaObject::invokeMethod(find("toolbarShareButton"), "clicked");
+    settle();
+    QMetaObject::invokeMethod(find("toolbarStartShareButton"), "clicked");
+    check(room->property("screenSharing").toBool(), "confirmed share reaches backend");
+    QMetaObject::invokeMethod(find("toolbarShareButton"), "clicked");
+    check(!room->property("screenSharing").toBool(), "stop share reaches backend immediately");
+    QMetaObject::invokeMethod(find("toolbarChatButton"), "clicked");
+    settle();
+    check(find("toolbarChatDialog")->property("visible").toBool(), "chat panel opens");
+    find("toolbarChatInput")->setProperty("text", "Hello everyone");
+    QMetaObject::invokeMethod(find("toolbarSendChatButton"), "clicked");
+    check(find("toolbarChatInput")->property("text").toString() == "Hello everyone", "failed send preserves chat draft");
+    room->setProperty("chatAccepted", true);
+    QMetaObject::invokeMethod(find("toolbarSendChatButton"), "clicked");
+    check(room->property("lastChatMessage").toString() == "Hello everyone", "chat sends compose text to backend");
+    check(find("toolbarChatInput")->property("text").toString().isEmpty(), "successful send clears draft");
+    QMetaObject::invokeMethod(find("toolbarChatDialog"), "close");
+    QMetaObject::invokeMethod(find("toolbarHostButton"), "clicked");
+    settle();
+    check(!find("toolbarLockButton")->property("enabled").toBool(), "host operations disabled for attendee");
+    room->setProperty("hostToolsAvailable", true);
+    QMetaObject::invokeMethod(find("toolbarLockButton"), "clicked");
+    check(room->property("meetingLocked").toBool(), "host lock reaches backend");
+    QMetaObject::invokeMethod(find("toolbarHostDialog"), "close");
+    QMetaObject::invokeMethod(find("toolbarParticipantsButton"), "clicked");
+    settle();
+    check(find("toolbarParticipantsDialog")->property("visible").toBool(), "participants panel opens");
+    QMetaObject::invokeMethod(find("toolbarParticipantsDialog"), "close");
+    check(find("toolbarEndButton")->property("width").toReal() <= find("toolbarAudioButton")->property("width").toReal(),
+          "Leave stays within a single toolbar slot");
+    QMetaObject::invokeMethod(find("toolbarEndButton"), "clicked");
+    settle();
+    check(find("endMeetingDialog")->property("visible").toBool(), "toolbar end opens existing confirmation");
+    check(room->property("leaveCalls").toInt() == 0 && room->property("endCalls").toInt() == 0, "toolbar end never ends a call without confirmation");
+    QMetaObject::invokeMethod(find("stayInMeetingButton"), "clicked");
+    settle();
+    check(!find("endMeetingDialog")->property("visible").toBool()
+          && room->property("leaveCalls").toInt() == 0 && room->property("endCalls").toInt() == 0,
+          "Stay in meeting closes the prompt without affecting the call");
     openMenu();
     check(find("audioSetupButton")->property("visible").toBool() && find("audioSetupButton")->property("enabled").toBool(), "audio setup available during meeting");
     QMetaObject::invokeMethod(find("audioSetupButton"), "clicked");
@@ -230,12 +350,60 @@ int main(int argc, char **argv)
     QMetaObject::invokeMethod(find("mainVideoButton"), "clicked");
     check(room->property("videoMuted").toBool(), "main video control works");
     QMetaObject::invokeMethod(find("mainShareButton"), "clicked");
+    settle();
+    check(find("toolbarShareDialog")->property("visible").toBool()
+          && !room->property("screenSharing").toBool(), "main Share prompts before capturing the screen");
+    QMetaObject::invokeMethod(find("toolbarStartShareButton"), "clicked");
     check(room->property("screenSharing").toBool(), "main share control works");
+    openMenu();
     QMetaObject::invokeMethod(find("moreControlsButton"), "clicked");
     settle();
     check(find("meetingControlsDialog")->property("visible").toBool(), "advanced controls open on same screen");
-    QMetaObject::invokeMethod(find("meetingControlsDialog"), "close");
+    QMetaObject::invokeMethod(find("advancedLeaveButton"), "clicked");
+    settle();
+    check(!find("meetingControlsDialog")->property("visible").toBool()
+          && find("endMeetingDialog")->property("visible").toBool(),
+          "advanced controls use the same leave confirmation as the toolbar");
+    QMetaObject::invokeMethod(find("stayInMeetingButton"), "clicked");
     check(savePreview(controller, output + "/controller-in-meeting.png"), "meeting controls screenshot");
+    QMetaObject::invokeMethod(find("toolbarMoreButton"), "clicked");
+    settle();
+    check(find("toolbarMorePopup")->property("visible").toBool(), "More opens icon grid popover");
+    check(savePreview(controller, output + "/meeting-more.png"), "More popover screenshot");
+    QMetaObject::invokeMethod(find("toolbarReactButton"), "clicked");
+    settle();
+    check(!find("toolbarMorePopup")->property("visible").toBool(), "opening React dismisses More");
+    check(find("toolbarReactPopup")->property("visible").toBool(), "React opens reaction popover");
+    check(savePreview(controller, output + "/meeting-react.png"), "React popover screenshot");
+    QMetaObject::invokeMethod(find("toolbarReaction-0"), "clicked");
+    settle();
+    auto *reaction = find("meetingReactionOverlay");
+    check(reaction && reaction->property("visible").toBool()
+          && reaction->property("emoji").toString() == QString::fromUtf8("👏"),
+          "Selecting an emoji displays it on the meeting stage");
+    find("meetingToolbar")->setProperty("animateReactions", false);
+    QMetaObject::invokeMethod(find("toolbarReactButton"), "clicked");
+    settle();
+    QMetaObject::invokeMethod(find("toolbarReaction-1"), "clicked");
+    settle();
+    check(reaction && reaction->property("visible").toBool()
+          && reaction->property("emoji").toString() == QString::fromUtf8("👍")
+          && reaction->property("lift").toReal() == 0,
+          "Reactions remain visible with animation off");
+    find("meetingToolbar")->setProperty("animateReactions", true);
+    QMetaObject::invokeMethod(find("toolbarViewButton"), "clicked");
+    settle();
+    check(find("toolbarViewPopup")->property("visible").toBool(), "View opens display options");
+    QMetaObject::invokeMethod(find("toolbarSpeakerButton"), "clicked");
+    check(room->property("layoutMode").toString() == "speaker", "speaker view reaches layout state");
+    QMetaObject::invokeMethod(find("toolbarGalleryButton"), "clicked");
+    check(savePreview(controller, output + "/meeting-view.png"), "View popover screenshot");
+    QMetaObject::invokeMethod(find("toolbarViewPopup"), "close");
+    QMetaObject::invokeMethod(find("meetingInfoButton"), "clicked");
+    settle();
+    check(find("meetingInfoPopup")->property("visible").toBool(), "meeting information opens");
+    check(savePreview(controller, output + "/meeting-info.png"), "meeting information screenshot");
+    QMetaObject::invokeMethod(find("meetingInfoPopup"), "close");
 
     QQuickView tv;
     tv.engine()->addImageProvider("meetingvideo", videoFixture());
@@ -265,11 +433,32 @@ int main(int argc, char **argv)
     settle();
     controller.resize(1280, 720);
     settle();
+    find("meetingToolbar")->setProperty("hideSelfView", true);
+    settle();
+    check(find("participantGallery")->property("count").toInt() == 3, "hide self view filters self participant");
+    find("meetingToolbar")->setProperty("showNonVideoParticipants", false);
+    settle();
+    check(find("participantGallery")->property("count").toInt() == 1, "non-video filter retains remote video");
+    find("meetingToolbar")->setProperty("hideSelfView", false);
+    find("meetingToolbar")->setProperty("showNonVideoParticipants", true);
+    settle();
     auto *remoteVideo = findVisual(controller.rootObject(), "participantVideo-3");
     check(remoteVideo && remoteVideo->property("visible").toBool(), "remote PC camera frame is visible in main gallery");
     check(remoteVideo->property("source").toUrl().toString().startsWith("image://meetingvideo/3?frame="),
           "remote camera requests its own participant frame");
-    const QString permissionMessage = "Ask the host to allow OpenRoom to record to computer so this Linux screen can display participant video.";
+    auto reducedParticipants = participants;
+    auto pausedParticipant = participants.at(2).toMap();
+    pausedParticipant.insert("videoSubscribed", false);
+    reducedParticipants[2] = pausedParticipant;
+    room->setProperty("participants", reducedParticipants);
+    settle();
+    remoteVideo = findVisual(controller.rootObject(), "participantVideo-3");
+    check(remoteVideo && !remoteVideo->property("visible").toBool()
+          && remoteVideo->property("source").toUrl().isEmpty(),
+          "a video removed by the subscription limit releases its displayed frame");
+    room->setProperty("participants", participants);
+    settle();
+    const QString permissionMessage = "Ask the host to allow Bigbuddi to record to computer so this Linux screen can display participant video.";
     room->setProperty("participantVideoStatus", permissionMessage);
     settle();
     auto *videoNotice = findVisual(controller.rootObject(), "participantVideoNotice");
@@ -281,6 +470,30 @@ int main(int argc, char **argv)
     settle();
     check(!videoNotice->isVisible() && videoNotice->height() == 0, "video notice disappears when receiving starts");
     check(savePreview(controller, output + "/main-participants.png"), "main gallery and controls screenshot");
+    QQmlComponent rtmsFixture(controller.engine());
+    rtmsFixture.setData("import QtQuick; QtObject { property bool hasFrame: true; property int frameRevision: 7; property string status: 'Synthetic RTMS video'; property int reconnectCalls: 0; function reconnect() { reconnectCalls++ } }", QUrl());
+    std::unique_ptr<QObject> rtms(rtmsFixture.create());
+    check(bool(rtms), "RTMS fixture loads");
+    room->setProperty("rtmsVideoSource", QVariant::fromValue(rtms.get()));
+    room->setProperty("rtmsVideoEnabled", true);
+    settle();
+    auto *rtmsPane = findVisual(controller.rootObject(), "rtmsVideoPane");
+    auto *rtmsFrame = findVisual(controller.rootObject(), "rtmsVideoFrame");
+    check(rtmsPane && rtmsPane->isVisible() && rtmsFrame && rtmsFrame->isVisible(),
+          "RTMS video pane displays native frames");
+    check(rtmsFrame->property("source").toUrl().toString() == "image://meetingvideo/1?frame=7",
+          "RTMS uses its own surface instead of assuming participant ID equivalence");
+    check(!findVisual(controller.rootObject(), "participantGallery")->isVisible(),
+          "RTMS mode hides the per-participant gallery");
+    QMetaObject::invokeMethod(rtmsPane, "reconnectRequested");
+    check(rtms->property("reconnectCalls").toInt() == 1, "RTMS reconnect reaches the receiver");
+    check(savePreview(controller, output + "/main-rtms-video.png"), "RTMS native pane screenshot");
+    rtms->setProperty("hasFrame", false);
+    settle();
+    check(!rtmsFrame->isVisible(), "RTMS disconnect hides the last frame");
+    room->setProperty("rtmsVideoEnabled", false);
+    room->setProperty("rtmsVideoSource", QVariant());
+    settle();
     openMenu();
     check(savePreview(controller, output + "/main-gear-menu.png"), "meeting controls and backend gear menu screenshot");
     QMetaObject::invokeMethod(find("mainEndButton"), "clicked");
@@ -307,7 +520,7 @@ int main(int argc, char **argv)
     settle();
     check(!find("meetingControlsDialog")->property("visible").toBool(), "meeting exit dismisses controls");
     check(!find("endMeetingDialog")->property("visible").toBool(), "meeting exit dismisses end confirmation");
-    check(controller.rootObject()->property("currentTab").toString() == "dial", "meeting exit restores main keypad");
+    check(controller.rootObject()->property("currentTab").toString() == "home", "meeting exit restores lobby");
     room->setProperty("inMeeting", true);
     settle();
     check(savePreview(tv, output + "/tv-participants.png"), "participant gallery screenshot");

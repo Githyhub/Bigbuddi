@@ -11,12 +11,20 @@ QtObject {
     property bool audioMuted: false
     property bool videoMuted: false
     property bool screenSharing: false
+    property bool hostToolsAvailable: false
+    property var chatMessages: []
+    property string meetingToolError: ""
+    property bool chatAccepted: false
+    property int chatSendCalls: 0
+    property string lastChatMessage: ""
     property bool meetingLocked: false
     property bool waitingRoomEnabled: false
     property bool recording: false
     property int participantCount: 0
     property var participants: []
     property string participantVideoStatus: ""
+    property bool rtmsVideoEnabled: false
+    property var rtmsVideoSource: null
     property int speakerVolume: 50
     property string layoutMode: "gallery"
     property string zrcStatus: "UNPAIRED"
@@ -38,7 +46,6 @@ QtObject {
     property string cameraPreset2: "Preset 2"
     property string cameraPreset3: "Preset 3"
     property string backgroundImage: "qrc:/background.jpg"
-    property bool whiteboardActive: false
     signal reactionReceived(string emoji)
     property bool joinAccepted: false
     property string joinedId: ""
@@ -48,10 +55,11 @@ QtObject {
     property int oauthSaveCalls: 0
     property int oauthAuthorizeCalls: 0
     property int oauthClearCalls: 0
+    property int sdkCredentialSaveCalls: 0
     function joinMeeting(id, passcode) { joinedId = id; joinedPasscode = passcode; return joinAccepted }
     function pairWithActivationCode() { return true }
     function authenticateMeetingSdk() { return true }
-    function saveMeetingSdkCredentials() { return true }
+    function saveMeetingSdkCredentials() { sdkCredentialSaveCalls++; return true }
     function clearMeetingSdkCredentials() { return true }
     function saveOAuthCredentials() { oauthSaveCalls++; return true }
     function clearOAuthCredentials() { oauthClearCalls++; return true }
@@ -63,12 +71,13 @@ QtObject {
     function toggleAudio() { audioMuted = !audioMuted; return true }
     function toggleVideo() { videoMuted = !videoMuted; return true }
     function toggleScreenShare() { screenSharing = !screenSharing; return true }
-    function setLayoutMode() { return true }
-    function toggleMeetingLock() { return true }
-    function toggleWaitingRoom() { return true }
+    function setLayoutMode(value) { layoutMode = value; return true }
+    function toggleMeetingLock() { meetingLocked = !meetingLocked; return true }
+    function toggleWaitingRoom() { waitingRoomEnabled = !waitingRoomEnabled; return true }
+    function clearMeetingToolError() { meetingToolError = "" }
+    function sendChatMessage(value) { chatSendCalls++; lastChatMessage = value; return chatAccepted }
     function toggleRecording() { return true }
-    function toggleWhiteboard() { return true }
-    function sendReaction() { return true }
+    function sendReaction(emoji) { reactionReceived(emoji) }
     function muteAllParticipants() { return true }
     function minimizeWindow() { return true }
     function recallCameraPreset() { return true }

@@ -2,6 +2,8 @@ pragma Singleton
 import QtQuick
 
 QtObject {
+    readonly property FontLoader emojiFont: FontLoader { source: "qrc:/fonts/NotoColorEmoji.ttf" }
+    readonly property string emojiFontFamily: emojiFont.name
     // User-supplied brand tokens. White text is used on primary/accent;
     // textMuted provides readable navy text on background/surface.
     readonly property color primary: "#00053d"

@@ -1,6 +1,6 @@
-# OpenRoom ARM64 deployment bundle
+# Bigbuddi ARM64 deployment bundle
 
-This bundle builds OpenRoom as a Qt/C++ Zoom Meeting SDK endpoint. It is a dedicated meeting participant, not an official or licensed Zoom Room.
+This bundle builds Bigbuddi as a Qt/C++ Zoom Meeting SDK endpoint. It is a dedicated meeting participant, not an official or licensed Zoom Room.
 
 ## Target requirements
 
@@ -8,6 +8,7 @@ This bundle builds OpenRoom as a Qt/C++ Zoom Meeting SDK endpoint. It is a dedic
 - Ubuntu 20.04 or later.
 - Zoom Meeting SDK for Linux `7.2.1.5860` or newer. ARM64 release `7.1.5.4434` has a known authentication-callback hang and must not be used.
 - Qt 6 Core, Gui, Network, QML, Quick, and Quick Controls 2 development packages.
+- Firefox or a system default browser for OAuth. Qt 6 WebEngine is required when building the optional legacy OAuth helper.
 - CMake, Ninja, a C++20 compiler, GTK 3, and the XCB runtime dependencies required by Zoom.
 - A short-lived Meeting SDK JWT obtained from a secure server.
 
@@ -17,10 +18,10 @@ Typical Ubuntu development packages:
 sudo apt update
 sudo apt install -y \
   build-essential cmake ninja-build file pkgconf \
-  qt6-base-dev qt6-declarative-dev \
+  qt6-base-dev qt6-declarative-dev qt6-webengine-dev qt6-webengine-dev-tools libqt6webenginecore6-bin \
   qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
   qml6-module-qtquick-templates qml6-module-qtqml-workerscript \
-  libgtkmm-3.0-dev libx11-xcb1 libxcb-xfixes0 libxcb-shape0 \
+  libgtkmm-3.0-dev libx11-dev libx11-xcb1 libxcb-xfixes0 libxcb-shape0 \
   libxcb-shm0 libxcb-randr0 libxcb-image0 libxcb-keysyms1 libxcb-xtest0 \
   qtkeychain-qt6-dev gnome-keyring libsecret-tools
 ```
@@ -38,13 +39,18 @@ deployment/arm64/setup-arm64.sh
 
 ## Launch
 
+OAuth authorization opens the bundled Firefox when available, then
+the system default browser (`xdg-open`) or another installed Firefox/Chromium.
+The Public Client ID is preconfigured. OAuth launches an external browser.
+See [OAuth browser behavior](../../docs/EMBEDDED_OAUTH.md).
+
 ```bash
 export OPENROOM_MEETING_SDK_JWT="$(your-secure-token-client)"
 export OPENROOM_DISPLAY_NAME="Conference Room"
 deployment/arm64/launch-openroom.sh --split
 ```
 
-Alternatively, open **SDK Status**, save the Meeting SDK Client ID and Client Secret in Ubuntu Keyring, then use **Direct Dial**. Enter the meeting number and optional passcode in their separate fields. OpenRoom will generate the short-lived meeting JWT and authenticate automatically for each application session.
+Alternatively, open **Zoom SDK authentication**, save the Meeting SDK Client ID and Client Secret in Ubuntu Keyring, then use **Direct Dial**. Enter the meeting number and optional passcode in their separate fields. Bigbuddi will generate the short-lived meeting JWT and authenticate automatically for each application session.
 
 Use `--kiosk` on the final dual-display appliance.
 

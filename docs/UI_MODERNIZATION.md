@@ -1,6 +1,25 @@
 # UI modernization on the working beta
 
-## Single-display layout
+## Zoom Rooms reference layout
+
+The October 30, 2026 UI pass uses the supplied [official Zoom Rooms photos](reference/zoom-rooms/2026-10-30/README.md) and [screen inventory](ZOOM_ROOMS_UI_REFERENCE.md). Startup now opens a wallpaper lobby with a split light and dark card, clock, account action, and meeting tiles. Join opens the existing keypad in a centered panel; leaving a meeting returns to the lobby.
+
+The Settings button and Ctrl+, open a sidebar for General, Microphone, Speaker, Camera, Displays, Statistics, Network, Help, and About. The working device tests, speaker level, account setup, kiosk preference, logs, and advanced controls remain available. The Zoom SDK authentication screen provides separate cards for Zoom account authorization and Meeting SDK credentials. OAuth opens an external browser.
+
+Meetings use a dark canvas, video-off placeholder, information popover, and a compact floating toolbar ordered Audio, Video, Share, View, React, More, and Leave. More exposes participants, chat, settings, and host tools. View filters the gallery and switches between gallery and speaker layouts. Reactions appear locally on this display. The bundled Noto Color Emoji font includes its license and requires no system installation.
+
+The UI smoke test renders the lobby, join, account, and settings views at 1920×1080, 1280×720, 800×600, and 480×640; all nine settings categories; meeting popovers; participant video; and RTMS video. It checks navigation, microphone cleanup, view filtering, chat, host tools, sharing and leave confirmations, and the existing join contract without joining a real meeting.
+
+```sh
+cmake -S . -B build-ui-reference -G Ninja -DOPENROOM_BACKEND=ZRC \
+  -DOPENROOM_BUILD_UI_TESTS=ON -DOPENROOM_ENABLE_EMBEDDED_OAUTH=OFF \
+  -DOPENROOM_ENABLE_RTMS=OFF
+cmake --build build-ui-reference --target test_ui openroom_native --parallel 2
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+  QT_QUICK_CONTROLS_STYLE=Basic ./build-ui-reference/test_ui
+```
+
+## Earlier single display layout
 
 The main window now includes the keypad, settings, SDK setup, and participant
 gallery. On displays at least 1050 pixels wide, the idle lobby sits beside the

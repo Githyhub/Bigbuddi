@@ -21,7 +21,7 @@ elif [ -x "$DIR/build/openroom_native" ]; then
 elif [ -x "$DIR/build-meeting-host/openroom_native" ]; then
     BINARY="$DIR/build-meeting-host/openroom_native"
 else
-    echo "Configuring and compiling native C++ Qt 6 OpenRoom..."
+    echo "Configuring and compiling native C++ Qt 6 Bigbuddi..."
     cmake -B build -S . -G Ninja
     cmake --build build
     BINARY="$DIR/build/openroom_native"
@@ -56,7 +56,7 @@ configure_jetson_graphics() {
         software)
             export LIBGL_ALWAYS_SOFTWARE=1
             export QT_QUICK_BACKEND=software
-            echo "OpenRoom graphics: forced software rendering." >&2
+            echo "Bigbuddi graphics: forced software rendering." >&2
             return
             ;;
         *)
@@ -96,7 +96,7 @@ configure_jetson_graphics() {
     install -d -m 0700 "$compatibility_dir"
     ln -sfn "$standard_libdrm" "$compatibility_dir/libdrm.so.2"
     prepend_library_path "$compatibility_dir"
-    echo "OpenRoom graphics: isolated legacy Jetson libdrm override." >&2
+    echo "Bigbuddi graphics: isolated legacy Jetson libdrm override." >&2
 }
 
 ARCH="$(uname -m)"
@@ -111,7 +111,7 @@ if [[ "$ARCH" == "aarch64" || "$ARCH" == "arm64" ]]; then
     fi
     configure_jetson_graphics
     export LD_LIBRARY_PATH
-    export OPENROOM_DISPLAY_NAME="${OPENROOM_DISPLAY_NAME:-OpenRoom}"
+    export OPENROOM_DISPLAY_NAME="${OPENROOM_DISPLAY_NAME:-Bigbuddi}"
 
     # Ensure Jetson system clock is not in the past (Jetson has no battery RTC)
     CURRENT_EPOCH=$(date +%s 2>/dev/null || echo 0)
@@ -122,7 +122,7 @@ if [[ "$ARCH" == "aarch64" || "$ARCH" == "arm64" ]]; then
     fi
 
     echo "=========================================================="
-    echo " Starting OpenRoom Native Linux / ARM Appliance"
+    echo " Starting Bigbuddi Native Linux / ARM Appliance"
     echo " Arch:    $ARCH"
     echo " Binary:  $BINARY"
     echo " Display: $DISPLAY"
@@ -141,7 +141,7 @@ else
     fi
 
     echo "=========================================================="
-    echo " Starting OpenRoom Host Environment ($ARCH)"
+    echo " Starting Bigbuddi Host Environment ($ARCH)"
     echo " Binary:  $BINARY"
     echo " Display: $DISPLAY"
     echo "=========================================================="

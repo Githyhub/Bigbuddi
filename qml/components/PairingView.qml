@@ -2,513 +2,329 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-ScrollView {
+Control {
     id: root
-    contentWidth: availableWidth
-    contentHeight: form.height + 48
-    clip: true
-    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+    objectName: "zoomAuthenticationView"
+    signal closeRequested()
+
+    readonly property bool compact: width < 620
+    readonly property color ink: "#12223e"
+    readonly property color muted: "#52627a"
+    readonly property color blue: "#245de0"
+    readonly property color border: "#dae4f1"
+    readonly property bool connected: room.zrcStatus === "CONNECTED"
+    readonly property bool connecting: room.zrcStatus === "CONNECTING" || room.zrcStatus === "AUTHENTICATING"
+    readonly property bool browserPending: room.oauthVerificationUrl.length > 0
+
+    padding: 0
+    palette.text: ink
+    palette.windowText: ink
+    palette.placeholderText: muted
+    palette.highlight: blue
+    palette.highlightedText: "white"
+    background: Rectangle { radius: 22; color: "#111f39"; border.color: "#3f587e" }
+
+    component AuthCard: Control {
+        id: card
+        default property alias rows: body.data
+        property string heading
+        property string status
+        property bool ready: false
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
+        Layout.minimumWidth: 0
+        Layout.alignment: Qt.AlignTop
+        padding: root.compact ? 14 : 20
+        implicitHeight: implicitContentHeight + topPadding + bottomPadding
+        background: Rectangle { radius: 14; color: "white"; border.color: root.border }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Text {
+                Layout.fillWidth: true
+                text: card.heading
+                color: root.ink
+                font.pixelSize: 19
+                font.weight: Font.DemiBold
+                wrapMode: Text.WordWrap
+            }
+            Rectangle {
+                Layout.preferredWidth: statusText.implicitWidth + 18
+                Layout.preferredHeight: 26
+                radius: 7
+                color: card.ready ? "#e4f4ed" : "#eaf1fd"
+                Text {
+                    id: statusText
+                    anchors.centerIn: parent
+                    text: card.status
+                    color: card.ready ? "#176449" : "#2854a0"
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                }
+            }
+            ColumnLayout { id: body; Layout.fillWidth: true; spacing: 11 }
+        }
+    }
+
+    component Copy: Text {
+        Layout.fillWidth: true
+        color: root.muted
+        font.pixelSize: 14
+        wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+    }
+
+    component AuthField: TextField {
+        id: field
+        Layout.fillWidth: true
+        Layout.preferredHeight: 43
+        leftPadding: 11
+        rightPadding: 11
+        selectByMouse: true
+        inputMethodHints: Qt.ImhNoPredictiveText
+        Accessible.name: placeholderText
+        background: Rectangle {
+            radius: 8
+            color: "#f7faff"
+            border.color: field.activeFocus ? root.blue : root.border
+        }
+    }
+
+    component AccountAction: Button {
+        id: action
+        property bool primary: false
+        Layout.fillWidth: true
+        Layout.preferredHeight: 40
+        padding: 9
+        contentItem: Text {
+            text: action.text
+            color: !action.enabled ? "#67758b" : action.primary ? "white" : "#204a9f"
+            font.pixelSize: 13
+            font.weight: Font.DemiBold
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        background: Rectangle {
+            radius: 8
+            color: !action.enabled ? "#ecf0f7"
+                                   : action.primary ? (action.hovered || action.down ? "#1e4dbc" : root.blue)
+                                                    : action.hovered || action.down ? "#dde9ff" : "#edf3fe"
+            border.color: action.visualFocus ? "#163b97" : action.primary && action.enabled ? "transparent" : "#dbe7fa"
+        }
+    }
 
     ColumnLayout {
-        id: form
-        width: Math.min(520, root.availableWidth - 40)
-        x: (root.availableWidth - width) / 2
-        y: 24
-        spacing: 24
+        anchors.fill: parent
+        anchors.margins: 7
+        spacing: 0
 
-        // Title Header
-        ColumnLayout {
+        RowLayout {
             Layout.fillWidth: true
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 6
-
-            Text {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                text: room.pairingSupported ? "Zoom Rooms Controller Pairing" : "Zoom Meeting SDK Endpoint"
-                color: BrandTheme.textPrimary
-                font.pixelSize: 22
-                font.bold: true
-                Layout.alignment: Qt.AlignHCenter
+            Layout.margins: root.compact ? 10 : 16
+            spacing: 11
+            Rectangle {
+                Layout.preferredWidth: root.compact ? 35 : 43
+                Layout.preferredHeight: width
+                radius: 11
+                color: "#2a57a4"
+                RoomIcon { anchors.centerIn: parent; width: 23; height: 23; kind: "shield" }
             }
-
             Text {
                 Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
+                text: room.pairingSupported ? "Pair Zoom Rooms" : "Zoom SDK authentication"
+                color: "white"
+                font.pixelSize: root.compact ? 20 : 25
+                font.weight: Font.DemiBold
                 wrapMode: Text.WordWrap
-                text: room.pairingSupported
-                      ? "Enter the 16-character Activation Code from your Zoom Admin Portal"
-                      : "Credentials are protected by Ubuntu Keyring; meeting JWTs are generated automatically"
-                color: BrandTheme.textSecondary
-                font.pixelSize: 13
-                Layout.alignment: Qt.AlignHCenter
+            }
+            ToolButton {
+                id: closeButton
+                objectName: "closeAuthenticationButton"
+                Layout.preferredWidth: 36
+                Layout.preferredHeight: 36
+                padding: 7
+                Accessible.name: "Close authentication"
+                onClicked: root.closeRequested()
+                contentItem: RoomIcon { kind: "close"; strokeColor: "#d5e5ff" }
+                background: Rectangle {
+                    radius: 9
+                    color: closeButton.hovered ? "#36517f" : "#223656"
+                    border.color: closeButton.visualFocus ? "#bad3ff" : "#405c88"
+                }
             }
         }
 
-        // Active Status Card (When Connected)
         Rectangle {
             Layout.fillWidth: true
-            height: 140
-            radius: 18
-            color: BrandTheme.cardBg
-            border.color: room.zrcStatus === "CONNECTED" ? BrandTheme.emeraldGreen : BrandTheme.borderSlate
-            border.width: room.zrcStatus === "CONNECTED" ? 2 : 1
-            visible: room.zrcStatus === "CONNECTED"
+            Layout.fillHeight: true
+            radius: 16
+            gradient: Gradient {
+                GradientStop { position: 0; color: "#edf4ff" }
+                GradientStop { position: 1; color: "#f7f9fd" }
+            }
 
-            ColumnLayout {
+            ScrollView {
+                id: page
                 anchors.fill: parent
-                anchors.margins: 20
-                spacing: 12
+                padding: root.compact ? 13 : 22
+                contentWidth: availableWidth
+                clip: true
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
-                RowLayout {
-                    spacing: 12
-                    Rectangle {
-                        width: 40
-                        height: 40
-                        radius: 10
-                        color: BrandTheme.fieldTint
-                        Text { anchors.centerIn: parent; text: "✓"; color: BrandTheme.emeraldGreen; font.pixelSize: 22; font.bold: true }
-                    }
-                    ColumnLayout {
-                        Text {
-                            text: room.zrcPairedRoomName
-                            color: BrandTheme.textPrimary
-                            font.pixelSize: 18
-                            font.bold: true
+                GridLayout {
+                    width: page.availableWidth
+                    columns: !room.pairingSupported && width >= 680 ? 2 : 1
+                    rowSpacing: 14
+                    columnSpacing: 14
+
+                    AuthCard {
+                        visible: !room.pairingSupported
+                        heading: "Zoom account"
+                        status: root.browserPending ? "Awaiting browser sign-in" : room.oauthAuthorized ? "Authorized" : "Sign-in required"
+                        ready: room.oauthAuthorized && !root.browserPending
+
+                        Copy { text: "Authorize this device in your browser to request recording permission for participant video." }
+                        AuthField {
+                            id: oauthClientIdInput
+                            objectName: "oauthClientIdInput"
+                            placeholderText: "Zoom Public Client ID"
+                            visible: !room.oauthCredentialsStored
                         }
-                        Text {
-                            text: room.pairingSupported
-                                  ? "Paired via Zoom Rooms Controller SDK"
-                                  : "Authenticated with the public Zoom Meeting SDK"
-                            color: BrandTheme.emeraldGreen
+                        Copy {
+                            visible: !room.oauthCredentialsStored
+                            text: "Use a Public Client ID with PKCE and the local recording token read scope. Register http://127.0.0.1/callback in the Zoom OAuth allow list."
                             font.pixelSize: 12
-                            font.bold: true
                         }
-                    }
-                }
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Button {
-                        Layout.fillWidth: true
-                        implicitHeight: 42
-                        text: "Start Instant Meeting"
-                        font.bold: true
-                        contentItem: Text {
-                            text: parent.text; font: parent.font; color: BrandTheme.primaryText; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                        }
-                        background: Rectangle { radius: 10; color: BrandTheme.zoomBlue }
-                        visible: room.pairingSupported
-                        onClicked: room.startInstantMeeting()
-                    }
-                    Button {
-                        Layout.preferredWidth: 120
-                        implicitHeight: 42
-                        text: "Unpair"
-                        font.bold: true
-                        contentItem: Text {
-                            text: parent.text; font: parent.font; color: BrandTheme.coralPink; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                        }
-                        background: Rectangle { radius: 10; color: BrandTheme.fieldTint; border.color: BrandTheme.coralPink }
-                        visible: room.pairingSupported
-                        onClicked: room.unpairRoom()
-                    }
-                }
-            }
-        }
-
-        // Activation Code Entry (When Unpaired)
-        Rectangle {
-            Layout.fillWidth: true
-            height: 220
-            radius: 20
-            color: BrandTheme.cardBg
-            border.color: BrandTheme.borderSlate
-            border.width: 1
-            visible: room.zrcStatus !== "CONNECTED" && room.pairingSupported
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 24
-                spacing: 16
-
-                Text {
-                    text: "Activation Code"
-                    color: BrandTheme.textSecondary
-                    font.pixelSize: 12
-                    font.bold: true
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 56
-                    radius: 12
-                    color: BrandTheme.midnightBlue
-                    border.color: BrandTheme.borderSlate
-                    border.width: 1
-
-                    TextInput {
-                        id: codeInput
-                        anchors.fill: parent
-                        anchors.margins: 14
-                        font.pixelSize: 22
-                        font.bold: true
-                        font.family: "Monospace"
-                        color: BrandTheme.textPrimary
-                        horizontalAlignment: TextInput.AlignHCenter
-                        verticalAlignment: TextInput.AlignVCenter
-                        maximumLength: 19
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: "XXXX-XXXX-XXXX-XXXX"
-                            color: BrandTheme.text
-                            font.pixelSize: 20
-                            font.family: "Monospace"
-                            visible: codeInput.text === ""
-                        }
-
-                        onTextChanged: {
-                            // Auto-format with dashes
-                            var raw = text.replace(/-/g, "").toUpperCase()
-                            if (raw.length > 16) raw = raw.substring(0, 16)
-                            var formatted = ""
-                            for (var i = 0; i < raw.length; i++) {
-                                if (i > 0 && i % 4 === 0) formatted += "-"
-                                formatted += raw[i]
-                            }
-                            if (formatted !== text) {
-                                text = formatted
+                        AccountAction {
+                            objectName: "saveOAuthCredentialsButton"
+                            text: "Save Public Client ID"
+                            primary: true
+                            visible: !room.oauthCredentialsStored
+                            enabled: oauthClientIdInput.text.trim().length > 0
+                            onClicked: {
+                                if (room.saveOAuthCredentials(oauthClientIdInput.text))
+                                    oauthClientIdInput.clear()
                             }
                         }
-                    }
-                }
-
-                Button {
-                    id: pairBtn
-                    Layout.fillWidth: true
-                    implicitHeight: 52
-                    text: room.zrcStatus === "CONNECTING" ? "Connecting to Zoom Cloud..." : "Pair with Zoom Room"
-                    font.bold: true
-                    font.pixelSize: 15
-                    enabled: codeInput.text.length >= 14 && room.zrcStatus !== "CONNECTING"
-
-                    contentItem: Text {
-                        text: pairBtn.text
-                        font: pairBtn.font
-                        color: pairBtn.enabled ? BrandTheme.primaryText : BrandTheme.text
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-
-                    background: Rectangle {
-                        radius: 12
-                        color: pairBtn.enabled ? BrandTheme.zoomBlue : BrandTheme.darkSlate
-                    }
-
-                    onClicked: room.pairWithActivationCode(codeInput.text)
-                }
-            }
-        }
-
-        Rectangle {
-            Layout.fillWidth: true
-            height: room.meetingSdkCredentialsStored ? 230 : 390
-            radius: 20
-            color: BrandTheme.cardBg
-            border.color: BrandTheme.borderSlate
-            border.width: 1
-            visible: !room.pairingSupported && room.zrcStatus !== "CONNECTED"
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 24
-                spacing: 12
-
-                Text {
-                    text: room.meetingSdkCredentialsStored
-                          ? "Automatic SDK authentication ready"
-                          : "Save Meeting SDK credentials"
-                    color: BrandTheme.textPrimary
-                    font.pixelSize: 18
-                    font.bold: true
-                }
-                Text {
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
-                    text: room.meetingSdkCredentialsStored
-                          ? "Choose Join meeting to enter a meeting ID. OpenRoom generates authentication tokens in memory and continues through the existing SDK join flow."
-                          : "Enter the Client ID and Client Secret from your Zoom Meeting SDK app. The secret is encrypted by Ubuntu Keyring and is never written to OpenRoom settings or logs."
-                    color: BrandTheme.textSecondary
-                    font.pixelSize: 13
-                }
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 48
-                    radius: 10
-                    color: BrandTheme.midnightBlue
-                    border.color: BrandTheme.borderSlate
-                    visible: !room.meetingSdkCredentialsStored
-
-                    TextInput {
-                        id: clientIdInput
-                        anchors.fill: parent
-                        anchors.margins: 12
-                        color: BrandTheme.textPrimary
-                        font.pixelSize: 14
-                        selectByMouse: true
-                        clip: true
-                        inputMethodHints: Qt.ImhNoPredictiveText
-
+                        Copy { text: room.oauthStatus; visible: text.length > 0 }
+                        AccountAction {
+                            objectName: "authorizeOAuthButton"
+                            text: room.oauthAuthorized ? "Reauthorize with Zoom" : "Authorize with Zoom"
+                            primary: true
+                            visible: room.oauthCredentialsStored && !root.browserPending
+                            onClicked: room.startOAuthAuthorization()
+                        }
                         Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "Zoom Client ID"
-                            color: BrandTheme.text
-                            visible: clientIdInput.text.length === 0
+                            objectName: "oauthVerificationLink"
+                            Layout.fillWidth: true
+                            visible: root.browserPending
+                            wrapMode: Text.WrapAnywhere
+                            textFormat: Text.RichText
+                            linkColor: root.blue
+                            text: "<a href=\"" + room.oauthVerificationUrl.replace(/&/g, "&amp;").replace(/\"/g, "&quot;")
+                                  + "\">Reopen Zoom sign-in in your browser</a>"
+                            font.pixelSize: 14
+                            onLinkActivated: function(link) { browserLauncher.openUrl(link) }
+                        }
+                        AccountAction {
+                            objectName: "removeOAuthCredentialsButton"
+                            text: "Remove Zoom authorization"
+                            visible: room.oauthCredentialsStored
+                            onClicked: room.clearOAuthCredentials()
                         }
                     }
-                }
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 48
-                    radius: 10
-                    color: BrandTheme.midnightBlue
-                    border.color: BrandTheme.borderSlate
-                    visible: !room.meetingSdkCredentialsStored
 
-                    TextInput {
-                        id: clientSecretInput
-                        anchors.fill: parent
-                        anchors.margins: 12
-                        color: BrandTheme.textPrimary
-                        font.pixelSize: 14
-                        echoMode: TextInput.Password
-                        passwordCharacter: "•"
-                        selectByMouse: true
-                        clip: true
-                        inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
+                    AuthCard {
+                        visible: !room.pairingSupported
+                        heading: "Meeting SDK credentials"
+                        status: root.connected ? "SDK connected" : root.connecting ? "Authenticating"
+                                : room.zrcStatus === "ERROR" ? "Authentication error"
+                                : room.meetingSdkCredentialsStored ? "Credentials saved" : "Credentials not saved"
+                        ready: root.connected
 
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "Zoom Client Secret"
-                            color: BrandTheme.text
-                            visible: clientSecretInput.text.length === 0
+                        Copy {
+                            text: room.meetingSdkCredentialsStored
+                                  ? "Bigbuddi uses these credentials to authenticate when no Public Client ID is configured."
+                                  : "These credentials are an alternative to a Public Client ID. Ubuntu Keyring stores the Client Secret."
+                        }
+                        AuthField {
+                            id: clientIdInput
+                            objectName: "meetingSdkClientIdInput"
+                            placeholderText: "Meeting SDK Client ID"
+                            visible: !room.meetingSdkCredentialsStored
+                        }
+                        AuthField {
+                            id: clientSecretInput
+                            objectName: "meetingSdkClientSecretInput"
+                            placeholderText: "Meeting SDK Client Secret"
+                            visible: !room.meetingSdkCredentialsStored
+                            echoMode: TextInput.Password
+                            inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
+                        }
+                        AccountAction {
+                            objectName: "saveMeetingSdkCredentialsButton"
+                            text: "Save SDK credentials"
+                            primary: true
+                            visible: !room.meetingSdkCredentialsStored
+                            enabled: clientIdInput.text.trim().length > 0 && clientSecretInput.text.length > 0
+                            onClicked: {
+                                if (room.saveMeetingSdkCredentials(clientIdInput.text, clientSecretInput.text)) {
+                                    clientIdInput.clear()
+                                    clientSecretInput.clear()
+                                }
+                            }
+                        }
+                        Copy { text: room.meetingSdkCredentialStatus; visible: text.length > 0 }
+                        AccountAction {
+                            objectName: "removeMeetingSdkCredentialsButton"
+                            text: "Remove stored SDK credentials"
+                            visible: room.meetingSdkCredentialsStored
+                            onClicked: room.clearMeetingSdkCredentials()
                         }
                     }
-                }
-                Button {
-                    id: saveCredentialsButton
-                    Layout.fillWidth: true
-                    implicitHeight: 46
-                    text: "Save securely and enable automatic join"
-                    enabled: clientIdInput.text.trim().length > 0 && clientSecretInput.text.length > 0
-                    visible: !room.meetingSdkCredentialsStored
-                    font.bold: true
-                    contentItem: Text {
-                        text: saveCredentialsButton.text
-                        font: saveCredentialsButton.font
-                        color: saveCredentialsButton.enabled ? BrandTheme.primaryText : BrandTheme.text
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        radius: 10
-                        color: saveCredentialsButton.enabled ? BrandTheme.buttonTint : BrandTheme.fieldTint
-                    }
-                    onClicked: {
-                        if (room.saveMeetingSdkCredentials(clientIdInput.text, clientSecretInput.text)) {
-                            clientIdInput.clear()
-                            clientSecretInput.clear()
+
+                    AuthCard {
+                        visible: room.pairingSupported
+                        heading: root.connected ? room.zrcPairedRoomName : "Activation code"
+                        status: root.connected ? "Paired" : root.connecting ? "Connecting" : "Pairing required"
+                        ready: root.connected
+
+                        Copy {
+                            text: root.connected ? "Paired via the Zoom Rooms Controller SDK."
+                                                 : "Enter the 16-character activation code from the Zoom Admin Portal."
+                        }
+                        AuthField {
+                            id: codeInput
+                            placeholderText: "XXXX-XXXX-XXXX-XXXX"
+                            visible: !root.connected
+                            font.family: "monospace"
+                            maximumLength: 19
+                            onTextChanged: {
+                                const groups = text.replace(/-/g, "").toUpperCase().slice(0, 16).match(/.{1,4}/g)
+                                const formatted = groups ? groups.join("-") : ""
+                                if (text !== formatted)
+                                    text = formatted
+                            }
+                        }
+                        AccountAction {
+                            text: root.connecting ? "Connecting to Zoom" : "Pair with Zoom Room"
+                            primary: true
+                            visible: !root.connected
+                            enabled: codeInput.text.length >= 14 && !root.connecting
+                            onClicked: room.pairWithActivationCode(codeInput.text)
+                        }
+                        AccountAction {
+                            text: "Start instant meeting"
+                            primary: true
+                            visible: root.connected
+                            onClicked: room.startInstantMeeting()
+                        }
+                        AccountAction {
+                            text: "Unpair"
+                            visible: root.connected
+                            onClicked: room.unpairRoom()
                         }
                     }
-                }
-                Text {
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
-                    text: room.meetingSdkCredentialStatus
-                    color: room.meetingSdkCredentialsStored ? BrandTheme.emeraldGreen : BrandTheme.text
-                    font.pixelSize: 12
-                    font.bold: true
-                }
-                Button {
-                    id: removeCredentialsButton
-                    Layout.fillWidth: true
-                    implicitHeight: 42
-                    text: "Remove stored credentials"
-                    visible: room.meetingSdkCredentialsStored
-                    font.bold: true
-                    contentItem: Text {
-                        text: removeCredentialsButton.text
-                        font: removeCredentialsButton.font
-                        color: BrandTheme.coralPink
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        radius: 10
-                        color: BrandTheme.fieldTint
-                        border.color: BrandTheme.coralPink
-                    }
-                    onClicked: room.clearMeetingSdkCredentials()
-                }
-                Text {
-                    text: "Backend: Zoom Meeting SDK for Linux ARM64"
-                    color: BrandTheme.zoomBlue
-                    font.pixelSize: 11
-                    font.bold: true
-                }
-            }
-        }
-
-        Rectangle {
-            Layout.fillWidth: true
-            height: !room.oauthCredentialsStored ? 355
-                    : room.oauthVerificationUrl.length > 0 ? 390
-                    : room.oauthAuthorized ? 235 : 285
-            radius: 20
-            color: BrandTheme.cardBg
-            border.color: BrandTheme.borderSlate
-            border.width: 1
-            visible: !room.pairingSupported
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 24
-                spacing: 12
-
-                Text {
-                    text: room.oauthAuthorized
-                          ? "Automatic recording permission ready"
-                          : "OAuth recording permission"
-                    color: BrandTheme.textPrimary
-                    font.pixelSize: 18
-                    font.bold: true
-                }
-                Text {
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
-                    text: "Use the Public Client ID from Zoom with PKCE. Add the local recording token read scope and register http://127.0.0.1/callback in the OAuth allow list. The browser opens only for Zoom consent."
-                    color: BrandTheme.textSecondary
-                    font.pixelSize: 13
-                }
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 48
-                    radius: 10
-                    color: BrandTheme.midnightBlue
-                    border.color: BrandTheme.borderSlate
-                    visible: !room.oauthCredentialsStored
-
-                    TextInput {
-                        id: oauthClientIdInput
-                        objectName: "oauthClientIdInput"
-                        anchors.fill: parent
-                        anchors.margins: 12
-                        color: BrandTheme.textPrimary
-                        font.pixelSize: 14
-                        selectByMouse: true
-                        clip: true
-                        inputMethodHints: Qt.ImhNoPredictiveText
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "Zoom Public Client ID"
-                            color: BrandTheme.text
-                            visible: oauthClientIdInput.text.length === 0
-                        }
-                    }
-                }
-                Button {
-                    id: saveOAuthCredentialsButton
-                    objectName: "saveOAuthCredentialsButton"
-                    Layout.fillWidth: true
-                    implicitHeight: 46
-                    text: "Save Public Client ID"
-                    enabled: oauthClientIdInput.text.trim().length > 0
-                    visible: !room.oauthCredentialsStored
-                    font.bold: true
-                    contentItem: Text {
-                        text: saveOAuthCredentialsButton.text
-                        font: saveOAuthCredentialsButton.font
-                        color: saveOAuthCredentialsButton.enabled ? BrandTheme.primaryText : BrandTheme.text
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        radius: 10
-                        color: saveOAuthCredentialsButton.enabled ? BrandTheme.buttonTint : BrandTheme.fieldTint
-                    }
-                    onClicked: {
-                        if (room.saveOAuthCredentials(oauthClientIdInput.text)) {
-                            oauthClientIdInput.clear()
-                        }
-                    }
-                }
-                Button {
-                    id: authorizeOAuthButton
-                    objectName: "authorizeOAuthButton"
-                    Layout.fillWidth: true
-                    implicitHeight: 46
-                    text: room.oauthAuthorized ? "Reauthorize with Zoom" : "Authorize this device with Zoom"
-                    visible: room.oauthCredentialsStored && room.oauthVerificationUrl.length === 0
-                    font.bold: true
-                    contentItem: Text {
-                        text: authorizeOAuthButton.text
-                        font: authorizeOAuthButton.font
-                        color: BrandTheme.primaryText
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle { radius: 10; color: BrandTheme.buttonTint }
-                    onClicked: room.startOAuthAuthorization()
-                }
-                Text {
-                    id: oauthVerificationLink
-                    objectName: "oauthVerificationLink"
-                    Layout.fillWidth: true
-                    visible: room.oauthVerificationUrl.length > 0
-                    wrapMode: Text.WrapAnywhere
-                    textFormat: Text.RichText
-                    linkColor: BrandTheme.zoomBlue
-                    text: "Zoom consent URL: <a href=\""
-                          + room.oauthVerificationUrl.replace(/&/g, "&amp;").replace(/\"/g, "&quot;")
-                          + "\">Open Zoom authorization</a>"
-                    color: BrandTheme.zoomBlue
-                    font.pixelSize: 14
-                    font.bold: true
-                    onLinkActivated: function(link) {
-                        Qt.openUrlExternally(link)
-                    }
-                }
-                Text {
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
-                    text: room.oauthStatus
-                    color: room.oauthAuthorized ? BrandTheme.emeraldGreen : BrandTheme.text
-                    font.pixelSize: 12
-                    font.bold: true
-                }
-                Button {
-                    id: removeOAuthCredentialsButton
-                    objectName: "removeOAuthCredentialsButton"
-                    Layout.fillWidth: true
-                    implicitHeight: 40
-                    text: "Remove Public OAuth authorization"
-                    visible: room.oauthCredentialsStored
-                    font.bold: true
-                    contentItem: Text {
-                        text: removeOAuthCredentialsButton.text
-                        font: removeOAuthCredentialsButton.font
-                        color: BrandTheme.coralPink
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle {
-                        radius: 10
-                        color: BrandTheme.fieldTint
-                        border.color: BrandTheme.coralPink
-                    }
-                    onClicked: room.clearOAuthCredentials()
                 }
             }
         }

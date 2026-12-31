@@ -7,6 +7,8 @@ ARCH="${1:-$(dpkg --print-architecture)}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BINARY="$REPO_ROOT/build/openroom_native"
 BACKEND_FILE="$REPO_ROOT/build/openroom-backend.txt"
+OAUTH_BROWSER="$REPO_ROOT/build/openroom_oauth_browser"
+OAUTH_BUILD_FILE="$REPO_ROOT/build/openroom-embedded-oauth.txt"
 PACKAGE_NAME="openroom_${VERSION}_${ARCH}"
 OUTPUT="$REPO_ROOT/${PACKAGE_NAME}.deb"
 BUILD_ROOT="$(mktemp -d "/tmp/${PACKAGE_NAME}.XXXXXX")"
@@ -70,17 +72,26 @@ install -d \
     "$BUILD_ROOT/usr/lib/systemd/user" \
     "$BUILD_ROOT/usr/share/applications" \
     "$BUILD_ROOT/usr/share/doc/openroom" \
-    "$BUILD_ROOT/usr/share/icons/hicolor/256x256/apps"
+    "$BUILD_ROOT/usr/share/pixmaps"
 
 install -m 0755 "$BINARY" "$BUILD_ROOT/opt/openroom/bin/openroom_native"
+OAUTH_DEPENDENCIES=""
+if [[ -f "$OAUTH_BUILD_FILE" && "$(tr -d '[:space:]' < "$OAUTH_BUILD_FILE")" == "ON" ]]; then
+    if [[ ! -x "$OAUTH_BROWSER" ]]; then
+        echo "Embedded OAuth was enabled, but openroom_oauth_browser is missing. Build the complete app first." >&2
+        exit 1
+    fi
+    install -m 0755 "$OAUTH_BROWSER" "$BUILD_ROOT/opt/openroom/bin/openroom_oauth_browser"
+    # Minimal Ubuntu installations omit the engine subprocess when only the
+    # widgets package is installed with --no-install-recommends.
+    OAUTH_DEPENDENCIES=", libqt6webenginewidgets6, libqt6webenginecore6-bin, libqt6webengine6-data"
+fi
 install -m 0644 "$REPO_ROOT/README.md" "$BUILD_ROOT/usr/share/doc/openroom/README.md"
 install -m 0644 "$REPO_ROOT/packaging/systemd/openroom.service" \
     "$BUILD_ROOT/usr/lib/systemd/user/openroom.service"
 
-if [[ -f "$REPO_ROOT/ZoomBuddi.png" ]]; then
-    install -m 0644 "$REPO_ROOT/ZoomBuddi.png" \
-        "$BUILD_ROOT/usr/share/icons/hicolor/256x256/apps/openroom.png"
-fi
+install -m 0644 "$REPO_ROOT/images/zoombuddi_penguin_logo.png" \
+    "$BUILD_ROOT/usr/share/pixmaps/bigbuddi.png"
 
 if [[ "$ARCH" == "arm64" && "$BACKEND" == "ZRC" ]]; then
     install -m 0644 "$REPO_ROOT/zrcsdk/libs/libZRCSdk.so" \
@@ -105,10 +116,10 @@ Version: ${VERSION}
 Section: net
 Priority: optional
 Architecture: ${ARCH}
-Maintainer: OpenRoom Project <support@zoomlab.local>
-Depends: libqt6core6, libqt6gui6, libqt6network6, libqt6qml6, libqt6quick6, libqt6quickcontrols2-6, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtqml-workerscript
-Description: Native Linux Zoom meeting appliance
- OpenRoom provides a dual-display Qt/QML meeting endpoint or Zoom Rooms
+Maintainer: Bigbuddi Project <support@zoomlab.local>
+Depends: libqt6core6, libqt6gui6, libqt6network6, libqt6qml6, libqt6quick6, libqt6quickcontrols2-6, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtqml-workerscript${OAUTH_DEPENDENCIES}
+Description: Bigbuddi native Linux Zoom meeting appliance
+ Bigbuddi provides a Qt/QML meeting endpoint or Zoom Rooms
  controller, plus a ZR-CSAPI TCP control endpoint.
 EOF
 
@@ -120,7 +131,7 @@ exit 0
 EOF
 chmod 0755 "$BUILD_ROOT/DEBIAN/postinst"
 
-cat > "$BUILD_ROOT/usr/bin/openroom" <<'EOF'
+cat > "$BUILD_ROOT/usr/bin/bigbuddi" <<'EOF'
 #!/usr/bin/env bash
 set -e
 export LD_LIBRARY_PATH="/opt/openroom/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -130,16 +141,17 @@ if [[ -d /opt/openroom/lib/meetingsdk ]]; then
 fi
 exec /opt/openroom/bin/openroom_native "$@"
 EOF
-chmod 0755 "$BUILD_ROOT/usr/bin/openroom"
+chmod 0755 "$BUILD_ROOT/usr/bin/bigbuddi"
+ln -s bigbuddi "$BUILD_ROOT/usr/bin/openroom"
 
-cat > "$BUILD_ROOT/usr/share/applications/openroom.desktop" <<'EOF'
+cat > "$BUILD_ROOT/usr/share/applications/bigbuddi.desktop" <<'EOF'
 [Desktop Entry]
-Name=OpenRoom
+Name=Bigbuddi
 Comment=Zoom meeting endpoint or Zoom Rooms controller
-Exec=/usr/bin/openroom
+Exec=/usr/bin/bigbuddi
 Terminal=false
 Type=Application
-Icon=openroom
+Icon=bigbuddi
 Categories=Network;AudioVideo;VideoConference;
 EOF
 

@@ -16,6 +16,7 @@ using RoomBackendAdapter = ZRCSDKAdapter;
 class CSAPIServer;
 class MeetingVideoProvider;
 class QImage;
+class RtmsVideoSource;
 
 class RoomEngine : public QObject
 {
@@ -44,6 +45,8 @@ class RoomEngine : public QObject
     Q_PROPERTY(QString zrcStatus READ zrcStatus NOTIFY zrcStatusChanged)
     Q_PROPERTY(QString zrcPairedRoomName READ zrcPairedRoomName NOTIFY zrcPairedRoomNameChanged)
     Q_PROPERTY(QString backendMode READ backendMode CONSTANT)
+    Q_PROPERTY(bool rtmsVideoEnabled READ rtmsVideoEnabled CONSTANT)
+    Q_PROPERTY(QObject* rtmsVideoSource READ rtmsVideoSource CONSTANT)
     Q_PROPERTY(bool pairingSupported READ pairingSupported CONSTANT)
     Q_PROPERTY(bool meetingSdkCredentialsStored READ meetingSdkCredentialsStored NOTIFY meetingSdkCredentialsChanged)
     Q_PROPERTY(QString meetingSdkCredentialStatus READ meetingSdkCredentialStatus NOTIFY meetingSdkCredentialsChanged)
@@ -60,13 +63,17 @@ class RoomEngine : public QObject
     Q_PROPERTY(QString cameraPreset2 READ cameraPreset2 NOTIFY cameraPresetsChanged)
     Q_PROPERTY(QString cameraPreset3 READ cameraPreset3 NOTIFY cameraPresetsChanged)
     Q_PROPERTY(QString backgroundImage READ backgroundImage WRITE setBackgroundImage NOTIFY backgroundImageChanged)
-    Q_PROPERTY(bool whiteboardActive READ whiteboardActive NOTIFY whiteboardActiveChanged)
+    Q_PROPERTY(QVariantList chatMessages READ chatMessages NOTIFY chatMessagesChanged)
+    Q_PROPERTY(QString meetingToolError READ meetingToolError NOTIFY meetingToolErrorChanged)
+    Q_PROPERTY(bool hostToolsAvailable READ hostToolsAvailable NOTIFY participantsChanged)
 
 public:
     explicit RoomEngine(QObject *parent = nullptr);
     ~RoomEngine() override;
 
     bool initialize();
+    bool rtmsVideoEnabled() const;
+    QObject *rtmsVideoSource() const;
 
     // Property Getters
     QString roomName() const { return m_roomName; }
@@ -105,7 +112,9 @@ public:
     QString cameraPreset2() const { return m_cameraPreset2; }
     QString cameraPreset3() const { return m_cameraPreset3; }
     QString backgroundImage() const { return m_backgroundImage; }
-    bool whiteboardActive() const { return m_whiteboardActive; }
+    QVariantList chatMessages() const { return m_chatMessages; }
+    QString meetingToolError() const { return m_meetingToolError; }
+    bool hostToolsAvailable() const;
     bool meetingSdkCredentialsStored() const { return m_meetingSdkCredentialsStored; }
     QString meetingSdkCredentialStatus() const { return m_meetingSdkCredentialStatus; }
     bool oauthCredentialsStored() const { return m_oauthCredentialsStored; }
@@ -132,6 +141,7 @@ public:
     Q_INVOKABLE bool saveOAuthCredentials(const QString &publicClientId);
     Q_INVOKABLE bool clearOAuthCredentials();
     Q_INVOKABLE bool startOAuthAuthorization();
+    void cancelOAuthAuthorization(const QString &reason);
     Q_INVOKABLE bool unpairRoom();
     Q_INVOKABLE bool startInstantMeeting();
     Q_INVOKABLE bool joinMeeting(const QString &meetingId, const QString &passcode = "");
@@ -144,9 +154,10 @@ public:
     Q_INVOKABLE void toggleMeetingLock();
     Q_INVOKABLE void toggleWaitingRoom();
     Q_INVOKABLE void toggleRecording();
-    Q_INVOKABLE void toggleWhiteboard();
     Q_INVOKABLE void sendReaction(const QString &emoji);
     Q_INVOKABLE void muteAllParticipants();
+    Q_INVOKABLE bool sendChatMessage(const QString &text);
+    Q_INVOKABLE void clearMeetingToolError() { m_meetingToolError.clear(); emit meetingToolErrorChanged(); }
     Q_INVOKABLE void minimizeWindow(const QString &target = "both");
     Q_INVOKABLE void recallCameraPreset(int index);
     Q_INVOKABLE void saveCameraPreset(int index, const QString &name);
@@ -181,7 +192,8 @@ signals:
     void micLevelChanged();
     void cameraPresetsChanged();
     void backgroundImageChanged();
-    void whiteboardActiveChanged();
+    void chatMessagesChanged();
+    void meetingToolErrorChanged();
     void meetingSdkCredentialsChanged();
     void oauthStateChanged();
 
@@ -231,6 +243,8 @@ private:
     int m_participantCount = 0;
     QVariantList m_participants;
     QString m_participantVideoStatus;
+    QVariantList m_chatMessages;
+    QString m_meetingToolError;
     int m_speakerVolume = 65;
     QString m_layoutMode = "gallery";
     QString m_zrcStatus = "UNPAIRED";
@@ -243,7 +257,6 @@ private:
     QString m_cameraPreset2 = "Presenter Podium";
     QString m_cameraPreset3 = "Conference Table";
     QString m_backgroundImage = "qrc:/background.jpg";
-    bool m_whiteboardActive = false;
     bool m_meetingSdkCredentialsStored = false;
     QString m_meetingSdkCredentialStatus = QStringLiteral("Checking Ubuntu Keyring…");
     bool m_oauthCredentialsStored = false;
@@ -258,4 +271,7 @@ private:
     RoomBackendAdapter *m_zrcAdapter = nullptr;
     CSAPIServer *m_csapiServer = nullptr;
     MeetingVideoProvider *m_videoProvider = nullptr;
+#ifdef USE_RTMS_SDK
+    RtmsVideoSource *m_rtmsSource = nullptr;
+#endif
 };

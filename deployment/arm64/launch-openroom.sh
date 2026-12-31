@@ -34,7 +34,7 @@ configure_graphics() {
         software)
             export LIBGL_ALWAYS_SOFTWARE=1
             export QT_QUICK_BACKEND=software
-            echo "OpenRoom graphics: forced software rendering." >&2
+            echo "Bigbuddi graphics: forced software rendering." >&2
             return
             ;;
         *)
@@ -76,7 +76,7 @@ configure_graphics() {
     install -d -m 0700 "$compatibility_dir"
     ln -sfn "$standard_libdrm" "$compatibility_dir/libdrm.so.2"
     prepend_library_path "$compatibility_dir"
-    echo "OpenRoom graphics: isolated a legacy Jetson libdrm override; system libraries were not changed." >&2
+    echo "Bigbuddi graphics: isolated a legacy Jetson libdrm override; system libraries were not changed." >&2
 }
 
 if [[ "$(uname -m)" != "aarch64" && "$(uname -m)" != "arm64" ]]; then
@@ -90,7 +90,7 @@ if [[ ! -x "$BINARY" ]]; then
 fi
 
 if [[ -z "${OPENROOM_MEETING_SDK_JWT:-}" ]]; then
-    echo "OPENROOM_MEETING_SDK_JWT is not set; OpenRoom will use Ubuntu Keyring credentials or request them in SDK Status." >&2
+    echo "OPENROOM_MEETING_SDK_JWT is not set; Bigbuddi will use Ubuntu Keyring credentials or request them in Zoom SDK authentication." >&2
 fi
 
 prepend_library_path "$SDK_ROOT/libglib2/lib"
@@ -98,7 +98,7 @@ prepend_library_path "$SDK_ROOT/qt_libs"
 prepend_library_path "$SDK_ROOT"
 configure_graphics
 export LD_LIBRARY_PATH
-export OPENROOM_DISPLAY_NAME="${OPENROOM_DISPLAY_NAME:-OpenRoom}"
+export OPENROOM_DISPLAY_NAME="${OPENROOM_DISPLAY_NAME:-Bigbuddi}"
 
 cd "$SDK_ROOT"
 exec "$BINARY" "$@"

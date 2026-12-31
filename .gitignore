@@ -31,6 +31,7 @@ third_party/zoom-meeting-sdk/*.so*
 third_party/zoom-meeting-sdk/qt_libs/
 third_party/zoom-meeting-sdk/libglib2/
 third_party/zoom-meeting-sdk/imjs/
+third_party/zoom-rtms-sdk/
 
 # Temporary / Log files
 *.log

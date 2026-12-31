@@ -73,10 +73,10 @@ private:
 
     // Device Metadata (reported to Zoom Portal under Third-Party Controllers)
     QString m_deviceManufacturer = "ZoomLab";
-    QString m_deviceModel = "OpenRoom Controller";
+    QString m_deviceModel = "Bigbuddi Controller";
     QString m_deviceSerial = "OPENROOM-UNSET";
     QString m_deviceMac = "00:00:00:00:00:00";
-    QString m_appName = "OpenRoom Native ZRC";
+    QString m_appName = "Bigbuddi Native ZRC";
     QString m_appVersion = "1.0.0";
     QString m_deviceIp = "127.0.0.1";
     QString m_pendingPasscode;

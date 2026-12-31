@@ -1,9 +1,13 @@
 #include "MeetingSDKAdapter.h"
 #include <atomic>
+#include <chrono>
 
 #include <QDateTime>
 #include <QDebug>
-#include <QDesktopServices>
+#include <QFile>
+#include <QGuiApplication>
+#include "BrowserLauncher.h"
+#include "PublicOAuthConfig.h"
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
@@ -14,16 +18,20 @@
 #include <QNetworkRequest>
 #include <QRandomGenerator>
 #include <QRegularExpression>
-#include <QSet>
+#include <QScreen>
 #include <QSettings>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QThread>
 #include <QTransform>
 #include <QUrlQuery>
 #include <QVariantMap>
 
 #ifdef USE_NATIVE_MEETING_SDK
 #include <qt6keychain/keychain.h>
+#include "meeting_service_components/meeting_chat_interface.h"
+#include "meeting_service_components/meeting_waiting_room_interface.h"
+#include <X11/Xlib.h>
 #endif
 
 #ifdef USE_NATIVE_MEETING_SDK
@@ -39,6 +47,65 @@ constexpr auto oauthKeychainRefreshTokenKey = "refresh-token";
 constexpr auto oauthSettingsClientIdKey = "oauth/clientId";
 constexpr auto zoomOAuthBaseUrl = "https://zoom.us";
 constexpr auto zoomApiBaseUrl = "https://api.zoom.us";
+
+struct VideoQuality {
+    ZOOMSDK::ZoomSDKResolution resolution;
+    int maximumFeeds;
+    int frameIntervalMs;
+    unsigned int cameraFps;
+};
+
+constexpr VideoQuality videoQuality[] = {
+    {ZOOMSDK::ZoomSDKResolution_360P, 9, 100, 20},
+    {ZOOMSDK::ZoomSDKResolution_180P, 4, 150, 12},
+    {ZOOMSDK::ZoomSDKResolution_90P, 2, 240, 8},
+};
+
+bool readCpuTimes(quint64 &busy, quint64 &total)
+{
+    QFile stat(QStringLiteral("/proc/stat"));
+    if (!stat.open(QIODevice::ReadOnly)) return false;
+    const auto fields = stat.readLine().simplified().split(' ');
+    if (fields.size() < 9 || fields[0] != "cpu") return false;
+
+    busy = total = 0;
+    // The first eight counters exclude guest times already counted under user/nice.
+    for (int index = 1; index <= 8; ++index) {
+        bool valid = false;
+        const quint64 ticks = fields[index].toULongLong(&valid);
+        if (!valid) return false;
+        total += ticks;
+        if (index != 4 && index != 5) busy += ticks; // Exclude idle and I/O wait.
+    }
+    return true;
+}
+
+QByteArray primaryMonitorId()
+{
+#if QT_CONFIG(xcb)
+    if (!qGuiApp) return {};
+    const auto *x11 = qGuiApp->nativeInterface<QNativeInterface::QX11Application>();
+    auto *screen = QGuiApplication::primaryScreen();
+    if (!x11 || !screen || !x11->display()) return {};
+
+    auto *display = x11->display();
+    const int screenNumber = XDefaultScreen(display);
+    QByteArray displayName = XDisplayString(display);
+    // Xlib may include ".screen" after the display number. Zoom takes it separately.
+    const auto suffix = displayName.indexOf('.', displayName.lastIndexOf(':') + 1);
+    if (suffix >= 0) displayName.truncate(suffix);
+
+    const QRect geometry = screen->geometry();
+    const qreal scale = screen->devicePixelRatio();
+    return QStringLiteral("%1-%2(%3,%4,%5,%6)-%7")
+        .arg(QString::fromLatin1(displayName)).arg(screenNumber)
+        .arg(geometry.x()).arg(geometry.y())
+        .arg(qRound(geometry.width() * scale)).arg(qRound(geometry.height() * scale))
+        .arg(static_cast<qulonglong>(XRootWindow(display, screenNumber))).toLatin1();
+#else
+    return {};
+#endif
+}
 
 QByteArray base64Url(const QByteArray &data)
 {
@@ -226,9 +293,12 @@ QImage convertI420Frame(YUVRawDataI420 *data)
 class MeetingVideoRendererDelegate final : public ZOOMSDK::IZoomSDKRendererDelegate
 {
 public:
-    MeetingVideoRendererDelegate(MeetingSDKAdapter *owner, unsigned int userId)
+    MeetingVideoRendererDelegate(MeetingSDKAdapter *owner, unsigned int userId,
+                                 quint64 generation, int intervalMs)
         : m_owner(owner)
         , m_userId(userId)
+        , m_generation(generation)
+        , m_intervalMs(intervalMs)
     {
     }
 
@@ -236,11 +306,13 @@ public:
 
     void onRawDataFrameReceived(YUVRawDataI420 *data) override
     {
-        const qint64 now = QDateTime::currentMSecsSinceEpoch();
-        if (now - m_lastFrameMs < 100) {
+        const auto now = std::chrono::steady_clock::now();
+        const qint64 nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
+        qint64 previousMs = m_lastFrameMs.load(std::memory_order_relaxed);
+        if ((previousMs && nowMs - previousMs < m_intervalMs)
+            || !m_lastFrameMs.compare_exchange_strong(previousMs, nowMs, std::memory_order_relaxed)) {
             return;
         }
-        m_lastFrameMs = now;
 
         QImage frame = convertI420Frame(data);
         if (m_owner && !frame.isNull()) {
@@ -248,7 +320,7 @@ public:
                 qInfo() << "[Meeting SDK][Video] First usable participant frame received; size=" << frame.size()
                         << "; identity redacted. Subsequent frames are not logged.";
             }
-            m_owner->publishVideoFrame(m_userId, frame);
+            m_owner->publishVideoFrame(m_userId, m_generation, frame);
         }
     }
 
@@ -261,7 +333,9 @@ public:
 private:
     MeetingSDKAdapter *m_owner = nullptr;
     unsigned int m_userId = 0;
-    qint64 m_lastFrameMs = 0;
+    quint64 m_generation;
+    int m_intervalMs;
+    std::atomic<qint64> m_lastFrameMs {0};
     std::atomic_bool m_firstFrameReported {false};
 };
 
@@ -328,7 +402,7 @@ bool MeetingSDKAdapter::initialize()
     ZOOMSDK::InitParam init;
     init.strWebDomain = webDomain.constData();
     init.strSupportUrl = webDomain.constData();
-    init.strBrandingName = "OpenRoom";
+    init.strBrandingName = "Bigbuddi";
     init.emLanguageID = ZOOMSDK::LANGUAGE_English;
     init.enableLogByDefault = true;
     init.uiLogFileSize = 5;
@@ -365,6 +439,9 @@ bool MeetingSDKAdapter::initialize()
         return false;
     }
     m_meetingService->SetEvent(this);
+    if (auto *share = m_meetingService->GetMeetingShareController()) {
+        share->SetEvent(this);
+    }
     m_initialized = true;
     qInfo() << "[Meeting SDK][Init] Meeting service created; SDK is ready for authentication.";
     loadStoredCredentials();
@@ -501,7 +578,7 @@ bool MeetingSDKAdapter::saveCredentials(const QString &clientId, const QString &
             emit credentialsStateChanged(hasStoredCredentials(),
                 QStringLiteral("Could not save to Ubuntu Keyring: %1").arg(job->errorString()));
         } else {
-            QSettings settings;
+            QSettings settings(QStringLiteral("ZoomLab"), QStringLiteral("OpenRoom"));
             settings.setValue(QString::fromLatin1(settingsClientIdKey), normalizedClientId);
             settings.sync();
             if (!m_clientSecret.isEmpty()) {
@@ -536,7 +613,7 @@ bool MeetingSDKAdapter::clearCredentials()
             emit credentialsStateChanged(hasStoredCredentials(),
                 QStringLiteral("Could not remove credentials: %1").arg(job->errorString()));
         } else {
-            QSettings settings;
+            QSettings settings(QStringLiteral("ZoomLab"), QStringLiteral("OpenRoom"));
             settings.remove(QString::fromLatin1(settingsClientIdKey));
             settings.sync();
             m_clientId.clear();
@@ -570,9 +647,12 @@ bool MeetingSDKAdapter::saveOAuthCredentials(const QString &publicClientId)
         setOAuthState(QStringLiteral("Enter a valid Public Client ID"));
         return false;
     }
-    QSettings settings;
+    // Keep existing device credentials when the visible application name changes.
+    QSettings settings(QStringLiteral("ZoomLab"), QStringLiteral("OpenRoom"));
     const bool clientChanged = !m_oauthClientId.isEmpty() && m_oauthClientId != normalizedClientId;
     settings.setValue(QString::fromLatin1(oauthSettingsClientIdKey), normalizedClientId);
+    settings.setValue(QStringLiteral("oauth/defaultClientDisabled"), false);
+    if (clientChanged) settings.setValue(QStringLiteral("oauth/refreshTokenClientId"), QString());
     settings.sync();
     m_oauthClientId = normalizedClientId;
     if (clientChanged && !m_oauthRefreshToken.isEmpty()) {
@@ -619,8 +699,10 @@ bool MeetingSDKAdapter::clearOAuthCredentials()
             setOAuthState(QStringLiteral("Could not remove OAuth authorization: %1")
                               .arg(refreshJob->errorString()));
         } else {
-            QSettings settings;
+            QSettings settings(QStringLiteral("ZoomLab"), QStringLiteral("OpenRoom"));
             settings.remove(QString::fromLatin1(oauthSettingsClientIdKey));
+            settings.remove(QStringLiteral("oauth/refreshTokenClientId"));
+            settings.setValue(QStringLiteral("oauth/defaultClientDisabled"), true);
             settings.sync();
             m_oauthClientId.clear();
             if (!m_oauthRefreshToken.isEmpty()) m_oauthRefreshToken.fill('\0');
@@ -661,6 +743,20 @@ bool MeetingSDKAdapter::hasStoredOAuthCredentials() const
 #endif
 }
 
+void MeetingSDKAdapter::cancelOAuthAuthorization(const QString &reason)
+{
+#ifdef USE_NATIVE_MEETING_SDK
+    if (m_oauthVerificationUrl.isEmpty()) return;
+    m_oauthCallbackTimer.stop();
+    if (m_oauthCallbackServer) m_oauthCallbackServer->close();
+    m_oauthRequestPending = false;
+    clearTransientOAuthTokens();
+    setOAuthState(reason, QString(), QString());
+#else
+    Q_UNUSED(reason)
+#endif
+}
+
 #ifdef USE_NATIVE_MEETING_SDK
 
 void MeetingSDKAdapter::setOAuthState(const QString &message)
@@ -683,14 +779,19 @@ void MeetingSDKAdapter::setOAuthState(const QString &message,
 
 void MeetingSDKAdapter::loadStoredOAuthCredentials()
 {
-    const QString storedClientId = QSettings().value(QString::fromLatin1(oauthSettingsClientIdKey))
-                                       .toString().trimmed();
+    const QSettings settings(QStringLiteral("ZoomLab"), QStringLiteral("OpenRoom"));
+    const QString storedClientId = PublicOAuthConfig::clientId(settings);
     if (storedClientId.isEmpty()) {
         setOAuthState(QStringLiteral("No Public Client ID saved"), QString(), QString());
         return;
     }
 
     m_oauthClientId = storedClientId;
+    if (!PublicOAuthConfig::mayLoadRefreshToken(settings, storedClientId)) {
+        m_oauthAuthorized = false;
+        setOAuthState(QStringLiteral("Public Client ID is included. Authorize this device with Zoom."), QString(), QString());
+        return;
+    }
     auto *job = new QKeychain::ReadPasswordJob(QString::fromLatin1(oauthKeychainService), this);
     job->setAutoDelete(false);
     job->setKey(QString::fromLatin1(oauthKeychainRefreshTokenKey));
@@ -752,12 +853,11 @@ void MeetingSDKAdapter::beginOAuthPkceAuthorization()
     query.addQueryItem(QStringLiteral("state"), QString::fromLatin1(m_oauthStateToken));
     url.setQuery(query);
     m_oauthRequestPending = true;
-    setOAuthState(QStringLiteral("Zoom authorization opened. Sign in and choose Allow."),
+    setOAuthState(QStringLiteral("Sign in to Zoom in Firefox or your default browser and choose Allow."),
                   url.toString(QUrl::FullyEncoded), QString());
     m_oauthCallbackTimer.start(300000);
-    if (!QDesktopServices::openUrl(url)) {
-        setOAuthState(QStringLiteral("Open the displayed Zoom authorization URL on this Jetson"),
-                      url.toString(QUrl::FullyEncoded), QString());
+    if (!BrowserLauncher::launch(url)) {
+        cancelOAuthAuthorization(QStringLiteral("Could not open Firefox or the default browser. Install Firefox or configure a default browser, then try again."));
     }
 }
 
@@ -789,8 +889,8 @@ void MeetingSDKAdapter::handleOAuthCallbackConnection()
             const bool success = validRequest && callbackUrl.path() == QStringLiteral("/callback")
                 && stateMatches && !code.isEmpty() && oauthError.isEmpty();
             const QByteArray page = success
-                ? QByteArrayLiteral("<html><body><h2>Zoom authorization complete</h2><p>You can close this window and return to OpenRoom.</p></body></html>")
-                : QByteArrayLiteral("<html><body><h2>Zoom authorization failed</h2><p>Return to OpenRoom and try again.</p></body></html>");
+                ? QByteArrayLiteral("<html><body><h2>Zoom authorization complete</h2><p>You can close this window and return to Bigbuddi.</p></body></html>")
+                : QByteArrayLiteral("<html><body><h2>Zoom authorization failed</h2><p>Return to Bigbuddi and try again.</p></body></html>");
             socket->write("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\nContent-Length: "
                           + QByteArray::number(page.size()) + "\r\n\r\n" + page);
             socket->disconnectFromHost();
@@ -908,10 +1008,15 @@ void MeetingSDKAdapter::saveOAuthRefreshToken(const QByteArray &refreshToken)
     job->setKey(QString::fromLatin1(oauthKeychainRefreshTokenKey));
     job->setTextData(QString::fromUtf8(refreshToken));
     QByteArray tokenCopy = refreshToken;
-    connect(job, &QKeychain::Job::finished, this, [this, job, tokenCopy](QKeychain::Job *) mutable {
+    connect(job, &QKeychain::Job::finished, this, [this, job, tokenCopy, clientId = m_oauthClientId](QKeychain::Job *) mutable {
         if (job->error() == QKeychain::NoError) {
-            if (!m_oauthRefreshToken.isEmpty()) m_oauthRefreshToken.fill('\0');
-            m_oauthRefreshToken = tokenCopy;
+            QSettings settings(QStringLiteral("ZoomLab"), QStringLiteral("OpenRoom"));
+            settings.setValue(QStringLiteral("oauth/refreshTokenClientId"), clientId);
+            settings.sync();
+            if (m_oauthClientId == clientId) {
+                if (!m_oauthRefreshToken.isEmpty()) m_oauthRefreshToken.fill('\0');
+                m_oauthRefreshToken = tokenCopy;
+            }
             qInfo() << "[Zoom OAuth] Rotated refresh token saved in Ubuntu Keyring; value is redacted.";
         } else {
             qWarning().noquote() << "[Zoom OAuth] Could not save refresh token:" << job->errorString();
@@ -926,6 +1031,14 @@ void MeetingSDKAdapter::saveOAuthRefreshToken(const QByteArray &refreshToken)
 
 void MeetingSDKAdapter::continuePendingJoinWithOAuth()
 {
+#ifdef USE_RTMS_SDK
+    if (qEnvironmentVariable("OPENROOM_VIDEO_SOURCE") == QStringLiteral("rtms")) {
+        // RTMS authorization is separate. Never request a local-recording token for display.
+        m_pendingAppPrivilegeToken.clear();
+        submitPendingJoin();
+        return;
+    }
+#endif
     if (!hasStoredOAuthCredentials()) {
         submitPendingJoin();
         return;
@@ -1003,7 +1116,7 @@ void MeetingSDKAdapter::loadStoredCredentials()
         return;
     }
     m_credentialsLoading = true;
-    const QString storedClientId = QSettings().value(QString::fromLatin1(settingsClientIdKey)).toString().trimmed();
+    const QString storedClientId = QSettings(QStringLiteral("ZoomLab"), QStringLiteral("OpenRoom")).value(QString::fromLatin1(settingsClientIdKey)).toString().trimmed();
     if (storedClientId.isEmpty()) {
         m_credentialsLoading = false;
         emit credentialsStateChanged(false, QStringLiteral("No Meeting SDK credentials saved"));
@@ -1087,6 +1200,9 @@ void MeetingSDKAdapter::shutdown()
             if (auto *recording = m_meetingService->GetMeetingRecordingController()) {
                 recording->SetEvent(nullptr);
             }
+            if (auto *share = m_meetingService->GetMeetingShareController()) {
+                share->SetEvent(nullptr);
+            }
             m_meetingService->SetEvent(nullptr);
             ZOOMSDK::DestroyMeetingService(m_meetingService);
             m_meetingService = nullptr;
@@ -1109,10 +1225,12 @@ void MeetingSDKAdapter::shutdown()
         m_pendingJwt.fill('\0');
         m_pendingJwt.clear();
     }
+#ifdef USE_NATIVE_MEETING_SDK
     if (!m_pendingPublicAppKey.isEmpty()) {
         m_pendingPublicAppKey.fill('\0');
         m_pendingPublicAppKey.clear();
     }
+#endif
     if (!m_clientSecret.isEmpty()) {
         m_clientSecret.fill('\0');
         m_clientSecret.clear();
@@ -1223,7 +1341,7 @@ bool MeetingSDKAdapter::submitPendingJoin()
         return false;
     }
 
-    const QByteArray displayName = qEnvironmentVariable("OPENROOM_DISPLAY_NAME", "OpenRoom").toUtf8();
+    const QByteArray displayName = qEnvironmentVariable("OPENROOM_DISPLAY_NAME", "Bigbuddi").toUtf8();
     const QByteArray passcodeUtf8 = m_pendingPasscode.toUtf8();
 
     ZOOMSDK::JoinParam join;
@@ -1255,12 +1373,63 @@ bool MeetingSDKAdapter::submitPendingJoin()
     return true;
 }
 
+void MeetingSDKAdapter::updateVideoQuality()
+{
+    quint64 busy = 0;
+    quint64 total = 0;
+    if (readCpuTimes(busy, total)) {
+        if (m_lastCpuTotal && total > m_lastCpuTotal && busy >= m_lastCpuBusy) {
+            const double load = 100.0 * (busy - m_lastCpuBusy) / (total - m_lastCpuTotal);
+            const int requestedTier = load >= 85 ? 2 : load >= 65 ? 1 : 0;
+            const int recoveryThreshold = m_videoQualityTier == 2 ? 70 : 50;
+            m_videoQualityPressure = requestedTier > m_videoQualityTier ? m_videoQualityPressure + 1 : 0;
+            m_videoQualityRecovery = m_videoQualityTier > 0 && load < recoveryThreshold
+                ? m_videoQualityRecovery + 1 : 0;
+
+            if (m_videoQualityPressure >= 2 || m_videoQualityRecovery >= 10) {
+                m_videoQualityTier = m_videoQualityPressure >= 2 ? requestedTier : m_videoQualityTier - 1;
+                m_videoQualityPressure = m_videoQualityRecovery = 0;
+                m_cameraFrameRateApplied = false;
+                // Request each resolution before subscribing, including when changing tiers.
+                clearVideoRenderers();
+                qInfo() << "[Meeting SDK][Video] Load-based quality tier" << m_videoQualityTier
+                        << "at" << qRound(load) << "percent CPU use.";
+            }
+        }
+        m_lastCpuBusy = busy;
+        m_lastCpuTotal = total;
+    }
+
+    if (!m_cameraFrameRateApplied) applyCameraFrameRate();
+}
+
+void MeetingSDKAdapter::applyCameraFrameRate()
+{
+    auto *camera = m_meetingService->GetMeetingVideoController();
+    if (!camera) return;
+
+    ZOOMSDK::SDKVideoPreferenceSetting preference;
+    preference.mode = ZOOMSDK::SDKVideoPreferenceMode_Custom;
+    preference.minimumFrameRate = 5;
+    preference.maximumFrameRate = videoQuality[m_videoQualityTier].cameraFps;
+    if (QThread::idealThreadCount() <= 4) {
+        preference.maximumFrameRate = qMin(15u, preference.maximumFrameRate);
+    }
+    const auto result = camera->SetVideoQualityPreference(preference);
+    m_cameraFrameRateApplied = true;
+    if (!succeeded(result)) {
+        qWarning() << "[Meeting SDK][Video] Camera frame-rate preference was rejected:" << sdkErrorText(result);
+    }
+}
+
 void MeetingSDKAdapter::refreshParticipants()
 {
     if (!m_inMeeting || !m_meetingService) {
         return;
     }
 
+    refreshMeetingTools();
+    updateVideoQuality();
     auto *controller = m_meetingService->GetMeetingParticipantsController();
     auto *participantIds = controller ? controller->GetParticipantsList() : nullptr;
     if (!controller || !participantIds) {
@@ -1269,7 +1438,8 @@ void MeetingSDKAdapter::refreshParticipants()
 
     QVariantList participants;
     QList<unsigned int> videoUserIds;
-    constexpr int maximumVideoFeeds = 9;
+    int maximumVideoFeeds = videoQuality[m_videoQualityTier].maximumFeeds;
+    if (QThread::idealThreadCount() <= 4) maximumVideoFeeds = qMin(maximumVideoFeeds, 6);
 
     for (int index = 0; index < participantIds->GetCount(); ++index) {
         const unsigned int userId = participantIds->GetItem(index);
@@ -1306,6 +1476,13 @@ void MeetingSDKAdapter::refreshParticipants()
     }
 
     syncVideoRenderers(videoUserIds);
+    for (auto &entry : participants) {
+        auto participant = entry.toMap();
+        const auto userId = participant.value(QStringLiteral("userId")).toUInt();
+        participant.insert(QStringLiteral("videoSubscribed"), m_videoRenderers.contains(userId));
+        participant.insert(QStringLiteral("videoPollInterval"), qMax(120, videoQuality[m_videoQualityTier].frameIntervalMs));
+        entry = participant;
+    }
     if (participants != m_lastParticipants) {
         if (participants.size() != m_lastParticipants.size()) {
             qInfo() << "[Meeting SDK][Participants] Visible participant count=" << participants.size()
@@ -1318,26 +1495,20 @@ void MeetingSDKAdapter::refreshParticipants()
 
 void MeetingSDKAdapter::syncVideoRenderers(const QList<unsigned int> &videoUserIds)
 {
-    QSet<unsigned int> desired;
-    for (unsigned int userId : videoUserIds) {
-        desired.insert(userId);
+#ifdef USE_RTMS_SDK
+    if (qEnvironmentVariable("OPENROOM_VIDEO_SOURCE") == QStringLiteral("rtms")) {
+        clearVideoRenderers();
+        return;
     }
-
+#endif
     const QList<unsigned int> current = m_videoRenderers.keys();
     for (unsigned int userId : current) {
-        if (desired.contains(userId)) {
-            continue;
+        if (!videoUserIds.contains(userId)) {
+            removeVideoRenderer(userId);
         }
-        VideoRendererHandle handle = m_videoRenderers.take(userId);
-        qInfo() << "[Meeting SDK][Video] Removing inactive participant video subscription; identity redacted.";
-        if (handle.renderer) {
-            handle.renderer->unSubscribe();
-            ZOOMSDK::destroyRenderer(handle.renderer);
-        }
-        delete handle.delegate;
     }
 
-    if (desired.isEmpty()) {
+    if (videoUserIds.isEmpty()) {
         return;
     }
     if (!ensureParticipantVideoStarted()) {
@@ -1349,7 +1520,9 @@ void MeetingSDKAdapter::syncVideoRenderers(const QList<unsigned int> &videoUserI
             continue;
         }
 
-        auto *delegate = new MeetingVideoRendererDelegate(this, userId);
+        const auto quality = videoQuality[m_videoQualityTier];
+        const quint64 generation = ++m_videoRendererGeneration;
+        auto *delegate = new MeetingVideoRendererDelegate(this, userId, generation, quality.frameIntervalMs);
         ZOOMSDK::IZoomSDKRenderer *renderer = nullptr;
         ZOOMSDK::SDKError error = ZOOMSDK::createRenderer(&renderer, delegate);
         if (!succeeded(error) || !renderer) {
@@ -1359,9 +1532,9 @@ void MeetingSDKAdapter::syncVideoRenderers(const QList<unsigned int> &videoUserI
             continue;
         }
 
-        error = renderer->setRawDataResolution(ZOOMSDK::ZoomSDKResolution_360P);
+        error = renderer->setRawDataResolution(quality.resolution);
         if (!succeeded(error)) {
-            qWarning() << "[Meeting SDK][Video] Could not request 360p; using the SDK default resolution:"
+            qWarning() << "[Meeting SDK][Video] Could not set requested resolution; using the SDK default:"
                        << sdkErrorText(error);
         }
 
@@ -1374,7 +1547,7 @@ void MeetingSDKAdapter::syncVideoRenderers(const QList<unsigned int> &videoUserI
             continue;
         }
 
-        m_videoRenderers.insert(userId, VideoRendererHandle{renderer, delegate});
+        m_videoRenderers.insert(userId, VideoRendererHandle{renderer, delegate, generation});
         qInfo() << "[Meeting SDK][Video] Participant video subscription active; user identity is redacted.";
     }
 }
@@ -1393,6 +1566,9 @@ void MeetingSDKAdapter::setParticipantVideoStatus(const QString &message)
 
 bool MeetingSDKAdapter::ensureParticipantVideoStarted()
 {
+#ifdef USE_RTMS_SDK
+    if (qEnvironmentVariable("OPENROOM_VIDEO_SOURCE") == QStringLiteral("rtms")) return false;
+#endif
     if (m_rawVideoStarted) {
         return true;
     }
@@ -1413,7 +1589,7 @@ bool MeetingSDKAdapter::ensureParticipantVideoStarted()
     const auto permission = recording->CanStartRawRecording();
     if (!succeeded(permission)) {
         const QString detail = permission == ZOOMSDK::SDKERR_NO_PERMISSION
-            ? QStringLiteral("Ask the host to allow OpenRoom to record to computer so this Linux screen can display participant video.")
+            ? QStringLiteral("Ask the host to allow Bigbuddi to record to computer so this Linux screen can display participant video.")
             : QStringLiteral("Zoom raw video is not ready: %1 (code %2).")
                 .arg(sdkErrorText(permission)).arg(static_cast<int>(permission));
         setParticipantVideoStatus(detail);
@@ -1438,20 +1614,34 @@ void MeetingSDKAdapter::clearVideoRenderers()
 {
     const QList<unsigned int> current = m_videoRenderers.keys();
     for (unsigned int userId : current) {
-        VideoRendererHandle handle = m_videoRenderers.take(userId);
-        if (handle.renderer) {
-            handle.renderer->unSubscribe();
-            ZOOMSDK::destroyRenderer(handle.renderer);
-        }
-        delete handle.delegate;
+        removeVideoRenderer(userId);
     }
+}
+
+void MeetingSDKAdapter::removeVideoRenderer(unsigned int userId)
+{
+    const auto handle = m_videoRenderers.take(userId);
+    if (handle.renderer) {
+        handle.renderer->unSubscribe();
+        ZOOMSDK::destroyRenderer(handle.renderer);
+    }
+    delete handle.delegate;
+    emit videoFrameRemoved(userId);
 }
 
 void MeetingSDKAdapter::clearMeetingData()
 {
+    m_lastChatMessages.clear();
+    emit chatMessagesChanged({});
+    m_toolSharing = m_toolLocked = m_toolWaitingRoom = false;
+    emit meetingToolsChanged(false, false, false);
+    emit meetingToolError({});
     qInfo() << "[Meeting SDK][Meeting] Clearing participant/video state; active renderers=" << m_videoRenderers.size();
     m_participantRefreshTimer.stop();
     clearVideoRenderers();
+    m_lastCpuBusy = m_lastCpuTotal = 0;
+    m_videoQualityTier = m_videoQualityPressure = m_videoQualityRecovery = 0;
+    m_cameraFrameRateApplied = false;
     if (m_rawVideoStarted && m_inMeeting && m_meetingService) {
         if (auto *recording = m_meetingService->GetMeetingRecordingController()) {
             recording->StopRawRecording();
@@ -1466,11 +1656,169 @@ void MeetingSDKAdapter::clearMeetingData()
     }
 }
 
-void MeetingSDKAdapter::publishVideoFrame(unsigned int userId, const QImage &frame)
+void MeetingSDKAdapter::publishVideoFrame(unsigned int userId, quint64 generation, const QImage &frame)
 {
-    emit videoFrameReady(userId, frame);
+    QMetaObject::invokeMethod(this, [this, userId, generation, frame]() {
+        const auto handle = m_videoRenderers.constFind(userId);
+        if (handle != m_videoRenderers.cend() && handle->generation == generation) {
+            emit videoFrameReady(userId, frame);
+        }
+    }, Qt::QueuedConnection);
 }
 
+#endif
+
+
+bool MeetingSDKAdapter::performMeetingTool(const QString &action)
+{
+    emit meetingToolError({});
+#ifdef USE_NATIVE_MEETING_SDK
+    if (!m_inMeeting || !m_meetingService) return false;
+    auto result = ZOOMSDK::SDKERR_WRONG_USAGE;
+    auto *people = m_meetingService->GetMeetingParticipantsController();
+    auto *self = people ? people->GetMySelfUser() : nullptr;
+    const bool host = self && (self->GetUserRole() == ZOOMSDK::USERROLE_HOST
+                              || self->GetUserRole() == ZOOMSDK::USERROLE_COHOST);
+    const bool shareAction = action == "startShare" || action == "stopShare";
+    if (!shareAction && !host) {
+        emit meetingToolError(QStringLiteral("Only the host or co-host can use this tool."));
+        return false;
+    }
+    if (shareAction) {
+        auto *share = m_meetingService->GetMeetingShareController();
+        if (!share) {
+            emit meetingToolError(QStringLiteral("The Zoom screen-sharing controller is unavailable."));
+            return false;
+        }
+        if (action == "startShare") {
+            share->SetEvent(this);
+            ZOOMSDK::CannotShareReasonType reason {};
+            if (!share->CanStartShare(reason)) {
+                emit meetingToolError(QStringLiteral("Zoom is blocking screen sharing for this meeting (reason %1).")
+                                          .arg(static_cast<int>(reason)));
+                return false;
+            }
+            const QByteArray monitorId = primaryMonitorId();
+            if (monitorId.isEmpty()) {
+                emit meetingToolError(QStringLiteral("Screen sharing requires a primary display in an X11 desktop session."));
+                return false;
+            }
+            result = share->StartMonitorShare(monitorId.constData());
+        } else {
+            result = share->StopShare();
+        }
+        if (!succeeded(result)) {
+            const QString message = action == "startShare"
+                ? QStringLiteral("Zoom could not start sharing the primary display: %1 (code %2).")
+                : QStringLiteral("Zoom could not stop screen sharing: %1 (code %2).");
+            emit meetingToolError(message.arg(sdkErrorText(result)).arg(static_cast<int>(result)));
+            return false;
+        }
+    } else if (action == "lock") result = m_meetingService->LockMeeting();
+    else if (action == "unlock") result = m_meetingService->UnlockMeeting();
+    else if (action == "enableWaiting" || action == "disableWaiting") {
+        if (auto *waiting = m_meetingService->GetMeetingWaitingRoomController())
+            result = waiting->EnableWaitingRoomOnEntry(action == "enableWaiting");
+    } else if (action == "muteAll") {
+        if (auto *audio = m_meetingService->GetMeetingAudioController()) result = audio->MuteAudio(0, true);
+    }
+    if (!succeeded(result)) {
+        emit meetingToolError(QStringLiteral("Zoom could not complete this action: %1").arg(sdkErrorText(result)));
+        return false;
+    }
+    refreshMeetingTools();
+    return true;
+#else
+    Q_UNUSED(action)
+    emit meetingToolError(QStringLiteral("This meeting tool requires the native Zoom SDK."));
+    return false;
+#endif
+}
+
+bool MeetingSDKAdapter::sendChatMessage(const QString &text)
+{
+    emit meetingToolError({});
+#ifdef USE_NATIVE_MEETING_SDK
+    if (!m_inMeeting || !m_meetingService || text.trimmed().isEmpty() || text.size() > 4096) return false;
+    auto *chat = m_meetingService->GetMeetingChatController();
+    auto *builder = chat ? chat->GetChatMessageBuilder() : nullptr;
+    if (!builder) {
+        emit meetingToolError(QStringLiteral("Meeting chat is unavailable."));
+        return false;
+    }
+    const auto content = text.toUtf8();
+    auto *message = builder->Clear()->SetContent(content.constData())->SetReceiver(0)
+                        ->SetMessageType(ZOOMSDK::SDKChatMessageType_To_All)->Build();
+    const auto result = message ? chat->SendChatMsgTo(message) : ZOOMSDK::SDKERR_INVALID_PARAMETER;
+    if (!succeeded(result)) {
+        emit meetingToolError(QStringLiteral("Message was not sent: %1").arg(sdkErrorText(result)));
+        return false;
+    }
+    // Message contents stay in the meeting session and are never written to logs.
+    refreshMeetingTools();
+    return true;
+#else
+    Q_UNUSED(text)
+    emit meetingToolError(QStringLiteral("Meeting chat requires the native Zoom SDK."));
+    return false;
+#endif
+}
+
+#ifdef USE_NATIVE_MEETING_SDK
+void MeetingSDKAdapter::onSharingStatus(ZOOMSDK::ZoomSDKSharingSourceInfo)
+{
+    QMetaObject::invokeMethod(this, &MeetingSDKAdapter::refreshMeetingTools, Qt::QueuedConnection);
+}
+
+void MeetingSDKAdapter::onFailedToStartShare()
+{
+    QMetaObject::invokeMethod(this, [this]() {
+        if (m_inMeeting) emit meetingToolError(QStringLiteral("Zoom could not start capturing the primary display."));
+    }, Qt::QueuedConnection);
+}
+
+void MeetingSDKAdapter::refreshMeetingTools()
+{
+    if (!m_inMeeting || !m_meetingService) return;
+    auto *people = m_meetingService->GetMeetingParticipantsController();
+    auto *self = people ? people->GetMySelfUser() : nullptr;
+    auto *share = m_meetingService->GetMeetingShareController();
+    auto *sources = share && self ? share->GetSharingSourceInfoList(self->GetUserID()) : nullptr;
+    bool sharing = false;
+    if (sources) {
+        for (int i = 0; i < sources->GetCount(); ++i) {
+            const auto status = sources->GetItem(i).status;
+            sharing |= status == ZOOMSDK::Sharing_Self_Send_Begin
+                       || status == ZOOMSDK::Sharing_Pause
+                       || status == ZOOMSDK::Sharing_Resume;
+        }
+    }
+    auto *waiting = m_meetingService->GetMeetingWaitingRoomController();
+    const bool locked = m_meetingService->IsMeetingLocked();
+    const bool waitingOn = waiting && waiting->IsWaitingRoomOnEntryFlagOn();
+    if (sharing != m_toolSharing || locked != m_toolLocked || waitingOn != m_toolWaitingRoom) {
+        m_toolSharing = sharing; m_toolLocked = locked; m_toolWaitingRoom = waitingOn;
+        emit meetingToolsChanged(sharing, locked, waitingOn);
+    }
+    QVariantList messages;
+    auto *chat = m_meetingService->GetMeetingChatController();
+    auto *ids = chat ? chat->GetAllChatMessageID() : nullptr;
+    if (ids) {
+        for (int i = qMax(0, ids->GetCount() - 200); i < ids->GetCount(); ++i) {
+            auto *message = chat->GetChatMessageById(ids->GetItem(i));
+            if (!message) continue;
+            messages.append(QVariantMap{{"id", fromZoomString(message->GetMessageID())},
+                {"sender", fromZoomString(message->GetSenderDisplayName())},
+                {"text", fromZoomString(message->GetContent())},
+                {"privateMessage", !message->IsChatToAll()},
+                {"time", QDateTime::fromSecsSinceEpoch(message->GetTimeStamp()).toString("h:mm")}});
+        }
+    }
+    if (messages != m_lastChatMessages) {
+        m_lastChatMessages = messages;
+        emit chatMessagesChanged(messages);
+    }
+}
 #endif
 
 bool MeetingSDKAdapter::leaveMeeting()
@@ -1665,7 +2013,7 @@ void MeetingSDKAdapter::onRecordPrivilegeChanged(bool canRecord)
         if (!canRecord) {
             clearVideoRenderers();
             m_rawVideoStarted = false;
-            setParticipantVideoStatus(QStringLiteral("Participant video permission was removed. Ask the host to allow OpenRoom to record to computer."));
+            setParticipantVideoStatus(QStringLiteral("Participant video permission was removed. Ask the host to allow Bigbuddi to record to computer."));
         }
         m_rawVideoRetryTimer.invalidate();
         refreshParticipants();
