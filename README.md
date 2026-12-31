@@ -1,6 +1,6 @@
 <div align="center">
 
-  <img src="images/logo.png" alt="ZoomBuddi Penguin Mascot" width="230" />
+  <img src="images/logo.png" alt="Bigbuddi Penguin Mascot" width="230" />
 
   # Bigbuddi
 
@@ -38,11 +38,11 @@
 
 ## Overview & Architecture
 
-Standard Zoom Rooms hardware packages cost thousands of dollars and depend on proprietary commercial hardware. **ZoomBuddi** bridges this gap by engineering an open, native Linux Zoom Room appliance running directly on accessible ARM64 single-board computers.
+Standard Zoom Rooms hardware packages cost thousands of dollars and depend on proprietary commercial hardware. **Bigbuddi** bridges this gap by engineering an open, native Linux Zoom Room appliance running directly on accessible ARM64 single-board computers.
 
 ```
 ┌────────────────────────────────────────────────────────┐
-│                   ZoomBuddi Engine                     │
+│                   Bigbuddi Engine                     │
 │               (C++20 / Qt 6 Quick / QML)              │
 └───────────┬────────────────────────────────┬───────────┘
             │                                │
@@ -66,7 +66,7 @@ Standard Zoom Rooms hardware packages cost thousands of dollars and depend on pr
 
 ## Single-Screen Appliance Interface
 
-ZoomBuddi provides a unified, single-screen interface tailored for embedded displays, touch monitors, or meeting room TVs:
+Bigbuddi provides a unified, single-screen interface tailored for embedded displays, touch monitors, or meeting room TVs:
 
 - **Idle State:** Displays high-resolution ambient wallpaper, room name, live digital clock and date, pairing key, and meeting launch cards (Start Meeting, Join Meeting, Direct Dial).
 - **In-Meeting State:** Full-screen video conference view featuring dynamic participant gallery streaming driven by Zoom raw data frames (`image://meetingvideo/<userId>`), active speaker highlighting, and on-screen meeting controls.
@@ -97,7 +97,7 @@ ZoomBuddi provides a unified, single-screen interface tailored for embedded disp
 
 ## Zoom Backends
 
-ZoomBuddi supports dual backends selectable at build or runtime:
+Bigbuddi supports dual backends selectable at build or runtime:
 
 1. **Zoom Meeting SDK (`-DOPENROOM_BACKEND=MEETING`)**
    - Native C++ Linux ARM64 Zoom Meeting SDK endpoint.
@@ -111,7 +111,7 @@ ZoomBuddi supports dual backends selectable at build or runtime:
 
 ## Crestron & Commercial AV Automation (ZR-CSAPI)
 
-ZoomBuddi implements a native TCP server listening on port **2244** providing full compatibility with Zoom's **Command Line / Control System API (ZR-CSAPI)**:
+Bigbuddi implements a native TCP server listening on port **2244** providing full compatibility with Zoom's **Command Line / Control System API (ZR-CSAPI)**:
 
 - **Compatible Systems:** Crestron, Extron, AMX, Q-SYS, Bitfocus Companion.
 - **Broadcast Status:**
@@ -149,14 +149,14 @@ ZoomBuddi implements a native TCP server listening on port **2244** providing fu
 ## Codebase Structure
 
 ```
-ZoomBuddi/
+Bigbuddi/
 ├── CMakeLists.txt                 # Root CMake configuration (Qt6, Meeting SDK, ZRC SDK)
 ├── README.md                      # Project documentation and architectural guide
 ├── run.sh                         # Linux build and launch script
 │
 ├── images/                        # Mascot, logo, and visual assets
-│   ├── logo.png                   # Primary ZoomBuddi penguin mascot logo
-│   └── zoombuddi_penguin_*.png    # Transparent and outlined mascot variants
+│   ├── logo.png                   # Primary Bigbuddi penguin mascot logo
+│   └── Bigbuddi_penguin_*.png    # Transparent and outlined mascot variants
 │
 ├── src/                           # Core C++20 Backend & Engine
 │   ├── main.cpp                   # Application entry point: screen layout, CLI flags
