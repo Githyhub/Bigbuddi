@@ -2,7 +2,7 @@
 
   <img src="images/logo.png" alt="ZoomBuddi Penguin Mascot" width="230" />
 
-  # ZoomBuddi
+  # Bigbuddi
 
   **A High-Performance Native Linux Zoom Room Appliance for Embedded ARM Single-Board Computers**
 
