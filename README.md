@@ -8,10 +8,16 @@ Zoom Room instead.
 > This is a Meeting SDK application, not the official Zoom Rooms media client.
 > The optional ZRC mode requires a separate, already activated Zoom Room.
 
-## Jetson development branch
+## Branches
 
-The single-display appliance, camera and microphone diagnostics, and native
-participant-video receiver are developed on `jetson-video-rendering`.
+- `main` is the native Jetson app. Participant video uses the Linux Meeting SDK.
+- `experiment/rtms-preview` enables the experimental C++ RTMS active-speaker preview.
+- `experiment/web-meeting-gallery` uses the Web Meeting SDK gallery in Qt WebEngine.
+
+The experiments are separate from the deployed Jetson build. Zoom's meeting
+admission and SDK app authorization rules apply to each one.
+
+## Jetson development
 
 See [UI modernization](docs/UI_MODERNIZATION.md) for scope, build/tests and
 [Backend console](docs/BACKEND_CONSOLE.md) for log-window controls.
@@ -128,3 +134,14 @@ QT_QPA_PLATFORM=offscreen python3 tests/test_csapi.py
 Activation codes expire after 10 days and are required only for the initial controller sign-in. Bigbuddi masks the code in logs and does not persist it.
 
 See [zoom_room_linux_plan.md](zoom_room_linux_plan.md) for architecture, SDK lifecycle, delivery phases, and ARM64 acceptance criteria.
+
+## Project attribution and references
+
+Developed through the Zoom Fellows initiative at Arizona State University
+(Next Lab). References used in the project:
+
+- [Linux Meeting SDK sample](https://github.com/tanchunsiong/zoom_meetingsdk_linux_rawdatademos)
+- [Zoom developer skills](https://github.com/zoom/skills)
+- [Zoom RTMS cross-platform wrapper](https://github.com/zoom/rtms)
+- [Jetson Nano Ubuntu 20.04 image](https://github.com/Qengineering/Jetson-Nano-Ubuntu-20-image)
+- [Earlier Zoom app configuration screenshot](screeny.png)
