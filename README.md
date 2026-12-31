@@ -25,7 +25,6 @@
 > 1. You cannot join other meeting that are not hosted by the Admin account that made the app, there is a seting called " Request anonymous join exception " but i have not gotten approved for it. To use this application you need to make an Zoom application for the meeting SDK and create your own client id and oauth token.   [![Screenshot](screeny.png)](#screenshot)
 > 2. There was access to whiteboard, but the hardware was too limited to support it.
 > 3. You must allow the bigbuddi to become a co-host or host or else you cannot see the other person.
-> 4. Also, bigbuddi uses an html engine to display the video. 
 
 ---
 
