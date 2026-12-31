@@ -19,6 +19,13 @@
 
 </div>
 
+
+> [!WARNING]
+> This application is a proof of concept, there are many things you need to know before trying this application out.
+> 1. You cannot join other meeting that are not part of the zoom devloper account, it does not work. To alter this you need to make an Zoom application for the meeting SDK and create your own client id and oauth token.(image down below)
+> 2. There was access to whiteboard, but the hardware was too limited to support it.
+> 3. You must allow the bigbuddi to become a co-host or host or else you cannot see the other person. 
+
 ---
 
 ## Table of Contents
