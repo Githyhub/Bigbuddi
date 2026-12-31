@@ -14,7 +14,7 @@
   [![License](https://img.shields.io/badge/License-MIT-green.svg)](#license)
 
   <p align="center">
-    <strong>ZoomBuddi</strong> brings native Zoom Room conference room appliance capabilities to affordable, low-power ARM single-board computers including the <strong>NVIDIA Jetson Nano</strong> and <strong>Raspberry Pi</strong>. Built with modern C++20 and hardware-accelerated Qt 6 Quick / QML, it delivers a responsive single-screen conference appliance experience with commercial AV automation.
+    <strong>Bigbuddi</strong> brings native Zoom Room conference room appliance capabilities to affordable, low-power ARM single-board computers including the <strong>NVIDIA Jetson Nano</strong> and <strong>Raspberry Pi</strong>. Built with modern C++20 and hardware-accelerated Qt 6 Quick / QML, it delivers a responsive single-screen conference appliance experience with commercial AV automation.
   </p>
 
 </div>
