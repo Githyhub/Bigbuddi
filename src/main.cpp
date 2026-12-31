@@ -156,6 +156,9 @@ int main(int argc, char *argv[])
         if (engine->oauthVerificationUrl().isEmpty()) browserLauncher.closeAuthorization();
     });
     QObject::connect(&app, &QGuiApplication::aboutToQuit, &browserLauncher, &BrowserLauncher::closeAuthorization);
+#ifdef USE_WEB_MEETING_GALLERY
+    QObject::connect(&app, &QGuiApplication::aboutToQuit, &browserLauncher, &BrowserLauncher::closeWebMeeting);
+#endif
     if (!engine->initialize()) {
         qCritical() << "Failed to initialize RoomEngine";
         qCritical() << "[Console] Backend initialization failed. Console remains open for diagnosis; close it to exit.";

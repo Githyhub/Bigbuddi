@@ -1,0 +1,18 @@
+option(OPENROOM_ENABLE_WEB_MEETING_GALLERY "Join meetings in the experimental Qt WebEngine gallery" ON)
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/openroom-web-gallery.txt" CONTENT "${OPENROOM_ENABLE_WEB_MEETING_GALLERY}\n")
+if(OPENROOM_ENABLE_WEB_MEETING_GALLERY)
+    find_package(Qt6 REQUIRED COMPONENTS Widgets WebEngineWidgets)
+    target_compile_definitions(openroom_native PRIVATE USE_WEB_MEETING_GALLERY=1)
+    add_executable(openroom_web_gallery src/web_meeting_gallery.cpp web-gallery/gallery.qrc)
+    target_link_libraries(openroom_web_gallery PRIVATE Qt6::Network Qt6::Widgets Qt6::WebEngineWidgets)
+    add_dependencies(openroom_native openroom_web_gallery)
+    install(TARGETS openroom_web_gallery RUNTIME DESTINATION bin)
+
+    if(OPENROOM_BUILD_UI_TESTS)
+        find_program(OPENROOM_GALLERY_NODE node)
+        if(OPENROOM_GALLERY_NODE)
+            add_test(NAME web_meeting_gallery COMMAND "${OPENROOM_GALLERY_NODE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_web_gallery.js")
+        endif()
+    endif()
+endif()

@@ -9,6 +9,8 @@ BINARY="$REPO_ROOT/build/openroom_native"
 BACKEND_FILE="$REPO_ROOT/build/openroom-backend.txt"
 OAUTH_BROWSER="$REPO_ROOT/build/openroom_oauth_browser"
 OAUTH_BUILD_FILE="$REPO_ROOT/build/openroom-embedded-oauth.txt"
+WEB_GALLERY_BUILD_FILE="$REPO_ROOT/build/openroom-web-gallery.txt"
+WEB_GALLERY="$REPO_ROOT/build/openroom_web_gallery"
 PACKAGE_NAME="openroom_${VERSION}_${ARCH}"
 OUTPUT="$REPO_ROOT/${PACKAGE_NAME}.deb"
 BUILD_ROOT="$(mktemp -d "/tmp/${PACKAGE_NAME}.XXXXXX")"
@@ -84,6 +86,14 @@ if [[ -f "$OAUTH_BUILD_FILE" && "$(tr -d '[:space:]' < "$OAUTH_BUILD_FILE")" == 
     install -m 0755 "$OAUTH_BROWSER" "$BUILD_ROOT/opt/openroom/bin/openroom_oauth_browser"
     # Minimal Ubuntu installations omit the engine subprocess when only the
     # widgets package is installed with --no-install-recommends.
+    OAUTH_DEPENDENCIES=", libqt6webenginewidgets6, libqt6webenginecore6-bin, libqt6webengine6-data"
+fi
+if [[ -f "$WEB_GALLERY_BUILD_FILE" && "$(tr -d '[:space:]' < "$WEB_GALLERY_BUILD_FILE")" == "ON" ]]; then
+    if [[ ! -x "$WEB_GALLERY" ]]; then
+        echo "The Web Meeting SDK gallery is enabled. Build openroom_web_gallery first." >&2
+        exit 1
+    fi
+    install -m 0755 "$WEB_GALLERY" "$BUILD_ROOT/opt/openroom/bin/openroom_web_gallery"
     OAUTH_DEPENDENCIES=", libqt6webenginewidgets6, libqt6webenginecore6-bin, libqt6webengine6-data"
 fi
 install -m 0644 "$REPO_ROOT/README.md" "$BUILD_ROOT/usr/share/doc/openroom/README.md"

@@ -1,0 +1,6 @@
+<RCC>
+  <qresource prefix="/web-gallery">
+    <file>gallery.html</file>
+    <file>gallery.js</file>
+  </qresource>
+</RCC>

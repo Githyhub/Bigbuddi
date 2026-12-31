@@ -1,5 +1,8 @@
 # Bigbuddi
 
+This experiment opens a [Zoom Web Meeting SDK gallery](docs/WEB_GALLERY.md) for
+meetings joined from Bigbuddi. It uses Qt WebEngine for the participant view.
+
 Bigbuddi is a native C++20 / Qt 6 single-display meeting appliance with a keypad,
 participant gallery, meeting controls, and live backend console. This beta uses the public Zoom
 Meeting SDK on ARM64 Ubuntu. The optional ZRC backend controls an existing

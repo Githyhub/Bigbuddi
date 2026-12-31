@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bigbuddi Web Meeting Gallery</title>
+  <style>
+    #galleryIntro { background: #141f36; color: #f4f7ff; border-radius: 16px; padding: 28px; max-width: 440px; margin: 12vh auto; font: 16px system-ui, sans-serif; }
+    #galleryIntro button { background: #285bd7; color: white; padding: 12px 18px; border: 0; border-radius: 8px; font: inherit; }
+    #galleryIntro button:disabled { opacity: .5; }
+    #galleryStatus { color: #dbe5f9; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <main id="galleryIntro">
+    <h1>Zoom meeting gallery</h1>
+    <p id="galleryStatus" role="status">Preparing the meeting viewer…</p>
+    <button id="galleryConnect" type="button" disabled>Join meeting</button>
+  </main>
+  <div id="zmmtg-root" style="display:none"></div>
+  <script src="/gallery.js" defer></script>
+</body>
+</html>

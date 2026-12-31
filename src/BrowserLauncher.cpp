@@ -9,8 +9,18 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QStandardPaths>
+#ifdef USE_WEB_MEETING_GALLERY
+#include <QJsonDocument>
+#include <QJsonObject>
+#endif
 
-BrowserLauncher::~BrowserLauncher() { closeAuthorization(); }
+BrowserLauncher::~BrowserLauncher()
+{
+    closeAuthorization();
+#ifdef USE_WEB_MEETING_GALLERY
+    closeWebMeeting();
+#endif
+}
 
 BrowserLauncher *BrowserLauncher::instance()
 {
@@ -55,3 +65,53 @@ bool BrowserLauncher::launch(const QUrl &url)
     return QDesktopServices::openUrl(url);
 #endif
 }
+
+#ifdef USE_WEB_MEETING_GALLERY
+bool BrowserLauncher::openWebMeeting(const QJsonObject &session)
+{
+    if (m_webMeeting) return false;
+
+    const auto executable = QCoreApplication::applicationDirPath() + QStringLiteral("/openroom_web_gallery");
+    if (!QFileInfo(executable).isExecutable()) return false;
+
+    auto *process = new QProcess(this);
+    process->setProgram(executable);
+    process->setProcessEnvironment(EmbeddedBrowserEnvironment::authorization());
+    process->setStandardOutputFile(QProcess::nullDevice());
+    process->setStandardErrorFile(QProcess::nullDevice());
+    process->start();
+    if (!process->waitForStarted(3000)) {
+        process->deleteLater();
+        return false;
+    }
+
+    m_webMeeting = process;
+    connect(process, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this, [this, process]() {
+        if (m_webMeeting == process) m_webMeeting.clear();
+        process->deleteLater();
+    });
+    auto request = QJsonDocument(session).toJson(QJsonDocument::Compact);
+    request += '\n';
+    const bool written = request.size() <= 16384 && process->write(request) == request.size();
+    request.fill('\0');
+    process->closeWriteChannel();
+    if (!written) closeWebMeeting();
+    return written;
+}
+
+void BrowserLauncher::closeWebMeeting()
+{
+    if (!m_webMeeting) return;
+    auto *process = m_webMeeting.data();
+    m_webMeeting.clear();
+    disconnect(process, nullptr, this, nullptr);
+    if (process->state() != QProcess::NotRunning) {
+        process->terminate();
+        if (!process->waitForFinished(1000)) {
+            process->kill();
+            process->waitForFinished(1000);
+        }
+    }
+    process->deleteLater();
+}
+#endif

@@ -4,6 +4,7 @@ import QtQuick.Layouts
 
 ScrollView {
     id: root
+    property string joinError: ""
     property string activeField: "meeting"
     readonly property bool compact: height < 620
     contentWidth: availableWidth
@@ -227,14 +228,26 @@ ScrollView {
                 }
                 onClicked: {
                     if (dialInput.text.trim().length > 0) {
+                        root.joinError = ""
                         if (room.joinMeeting(dialInput.text, passcodeInput.text)) {
                             dialInput.clear()
                             passcodeInput.clear()
                             root.activeField = "meeting"
+                        } else {
+                            root.joinError = room.meetingToolError
                         }
                     }
                 }
             }
+        }
+
+        Text {
+            Layout.fillWidth: true
+            visible: root.joinError.length > 0
+            text: root.joinError
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+            color: "#ffe1e8"
         }
 
         // Instant Meeting Quick Action

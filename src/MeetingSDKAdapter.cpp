@@ -1289,6 +1289,27 @@ bool MeetingSDKAdapter::joinMeeting(const QString &meetingId, const QString &pas
         return false;
     }
 
+#ifdef USE_WEB_MEETING_GALLERY
+    emit meetingToolError({});
+    QString signature = generateMeetingJwt(normalized);
+    if (signature.isEmpty()) {
+        emit meetingToolError(QStringLiteral("Save a Meeting SDK Client ID and Client Secret in Account settings to use the web gallery."));
+        return false;
+    }
+    const QJsonObject session {
+        {QStringLiteral("meetingNumber"), normalized},
+        {QStringLiteral("passWord"), passcode},
+        {QStringLiteral("signature"), signature},
+        {QStringLiteral("userName"), qEnvironmentVariable("OPENROOM_DISPLAY_NAME", "Bigbuddi")}
+    };
+    const bool opened = BrowserLauncher::instance()->openWebMeeting(session);
+    signature.fill(QChar());
+    if (!opened) {
+        emit meetingToolError(QStringLiteral("Close any existing web meeting window and check that the Web Meeting SDK helper is installed."));
+    }
+    return opened;
+#else
+
     m_pendingMeetingId = normalized;
     m_pendingPasscode = passcode;
 
@@ -1327,6 +1348,7 @@ bool MeetingSDKAdapter::joinMeeting(const QString &meetingId, const QString &pas
 
     continuePendingJoinWithOAuth();
     return true;
+#endif
 #endif
 }
 

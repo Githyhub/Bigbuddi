@@ -116,6 +116,7 @@ endif()
 add_executable(openroom_native ${SOURCES})
 target_link_libraries(openroom_native PRIVATE openroom_oauth_policy)
 include(cmake/EmbeddedOAuth.cmake)
+include(cmake/WebMeetingGallery.cmake)
 
 option(OPENROOM_ENABLE_RTMS "Build the optional RTMS native video receiver and preview" OFF)
 if(OPENROOM_ENABLE_RTMS)
@@ -174,6 +175,9 @@ if(OPENROOM_BACKEND STREQUAL "MEETING" AND NOT USE_NATIVE_MEETING_SDK)
         src/MeetingSDKAdapter.cpp
     )
     target_compile_definitions(meeting_sdk_native_header_check PRIVATE USE_NATIVE_MEETING_SDK=1)
+    if(OPENROOM_ENABLE_WEB_MEETING_GALLERY)
+        target_compile_definitions(meeting_sdk_native_header_check PRIVATE USE_WEB_MEETING_GALLERY=1)
+    endif()
     target_include_directories(meeting_sdk_native_header_check PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party/zoom-meeting-sdk/h
