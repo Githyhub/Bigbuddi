@@ -1,5 +1,9 @@
 # Bigbuddi
 
+This branch enables the [experimental RTMS active-speaker preview](docs/RTMS.md)
+and its tests by default. Run the standalone preview first on Linux x64 with a
+matching Zoom C++ RTMS SDK. A live preview needs a session authorized for RTMS.
+
 Bigbuddi is a native C++20 / Qt 6 single-display meeting appliance with a keypad,
 participant gallery, meeting controls, and live backend console. This beta uses the public Zoom
 Meeting SDK on ARM64 Ubuntu. The optional ZRC backend controls an existing

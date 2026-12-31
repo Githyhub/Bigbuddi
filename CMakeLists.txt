@@ -117,7 +117,7 @@ add_executable(openroom_native ${SOURCES})
 target_link_libraries(openroom_native PRIVATE openroom_oauth_policy)
 include(cmake/EmbeddedOAuth.cmake)
 
-option(OPENROOM_ENABLE_RTMS "Build the optional RTMS native video receiver and preview" OFF)
+option(OPENROOM_ENABLE_RTMS "Build the optional RTMS native video receiver and preview" ON)
 if(OPENROOM_ENABLE_RTMS)
     include(cmake/Rtms.cmake)
 endif()

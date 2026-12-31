@@ -7,6 +7,9 @@ through the existing Qt image provider. No recording file is written. JPEG at
 
 ## SDK and build
 
+The RTMS experiment builds the preview and its smoke and loopback tests by
+default. Use `tools/download-rtms-sdk.sh` on Linux x64 before configuring CMake.
+
 The pinned package is [linux-1.0.4, dated 2026-03-19](https://github.com/zoom/rtms-sdk-cpp/releases/tag/linux-1.0.4).
 It contains `h/rtms_sdk.h`, `h/rtms_common.h`, `h/rtms_csdk.h`, and `librtmsdk.so.0`.
 SDK files are downloaded locally and excluded from Git.

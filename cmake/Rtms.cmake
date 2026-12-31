@@ -37,7 +37,7 @@ target_link_libraries(openroom_native PRIVATE openroom_rtms)
 add_executable(openroom_rtms_preview src/rtms_preview.cpp src/MeetingVideoProvider.cpp
     src/MeetingVideoProvider.h qml/rtms.qrc)
 target_link_libraries(openroom_rtms_preview PRIVATE openroom_rtms Qt6::Qml Qt6::Quick Qt6::QuickControls2)
-option(OPENROOM_BUILD_RTMS_TESTS "Build RTMS decoder/configuration and real SDK smoke tests" OFF)
+option(OPENROOM_BUILD_RTMS_TESTS "Build RTMS decoder/configuration and real SDK smoke tests" ON)
 if(OPENROOM_BUILD_RTMS_TESTS)
     enable_testing()
     add_executable(test_rtms tests/test_rtms.cpp src/MeetingVideoProvider.cpp src/MeetingVideoProvider.h)
