@@ -268,7 +268,7 @@ Here are some pages i used for refrence:
 
 tanchunsiong/zoom_meetingsdk_linux_rawdatademos — Linux Meeting SDK examples for raw video/audio, screen sharing, and meeting controls.
 zoom/skills — Zoom’s official developer guidance for SDK integration, OAuth, and troubleshooting.
-zoom/rtms: Cross-platform wrapper for the Zoom RTMS C++ SDK, providing bindings for Node.js, Python, and Go 
-Qengineering/Jetson-Nano-Ubuntu-20-image: Jetson Nano with Ubuntu 20.04 image 
+zoom/rtms: Cross-platform wrapper for the Zoom RTMS C++ SDK, providing bindings for Node.js, Python, and Go.
+Qengineering/Jetson-Nano-Ubuntu-20-image: Jetson Nano with Ubuntu 20.04 image.
 
 
