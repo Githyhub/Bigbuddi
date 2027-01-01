@@ -1,0 +1,3 @@
+#pragma once
+// Public identifier only. Never put secrets or tokens in this file/CMake cache.
+#define OPENROOM_DEFAULT_PUBLIC_OAUTH_CLIENT_ID "@OPENROOM_PUBLIC_OAUTH_CLIENT_ID@"

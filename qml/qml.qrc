@@ -1,0 +1,28 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="fonts/NotoColorEmoji.ttf">../images/fonts/NotoColorEmoji.ttf</file>
+        <file alias="fonts/LICENSE-NotoColorEmoji.txt">../images/fonts/LICENSE-NotoColorEmoji.txt</file>
+        <file alias="bigbuddi.png">../images/zoombuddi_penguin_logo.png</file>
+        <file>MainTV.qml</file>
+        <file>components/RtmsVideoPane.qml</file>
+        <file>MainController.qml</file>
+        <file>BackendConsole.qml</file>
+        <file>components/BrandTheme.qml</file>
+        <file>components/BrandButton.qml</file>
+        <file>components/BrandDialog.qml</file>
+        <file>components/qmldir</file>
+        <file>components/DialPad.qml</file>
+        <file>components/PairingView.qml</file>
+        <file>components/SettingsView.qml</file>
+        <file>components/DeviceChecks.qml</file>
+        <file>components/CameraPreview.qml</file>
+        <file>components/MeetingControls.qml</file>
+        <file>components/MeetingToolbar.qml</file>
+        <file>components/MeetingToolButton.qml</file>
+        <file>components/RoomIcon.qml</file>
+        <file>components/RoomActionButton.qml</file>
+        <file>components/LobbyView.qml</file>
+        <file>components/ReactionOverlay.qml</file>
+        <file>background.jpg</file>
+    </qresource>
+</RCC>
